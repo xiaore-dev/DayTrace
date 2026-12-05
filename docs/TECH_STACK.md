@@ -22,7 +22,7 @@
 
 KWin 用 `Date.toISOString()` 在事件源生成 UTC 时间戳。服务校验日期时间并统一为 `Z` 后缀，接受秒精度和一至六位小数秒。`RecordEvent` 接受 `initial_window`、`window_activated` 和 `title_changed`。`app` 的最大长度为 256 个字符且不能全是空白。`title` 的最大长度为 4096 个字符且允许为空。两个字段都禁止 NUL 字符。
 
-脚本用 `WeakSet` 确保每个激活过的窗口只连接一次标题信号。收到标题信号时先判断窗口是否活跃，再读取元数据。新建窗口获得焦点时由 `windowActivated` 处理。应用标识为空白，或应用标识、标题包含 D-Bus 字符串无法表示的 NUL 时，脚本跳过本次发送。
+脚本用 `WeakSet` 确保每个激活过的窗口只连接一次标题信号。收到标题信号时先判断窗口是否活跃，再读取元数据。新建窗口获得焦点时由 `windowActivated` 处理。应用标识为空白，或应用标识、标题包含 D-Bus 字符串无法表示的 NUL 时，脚本发送空元数据的 unknown 窗口快照。
 
 接收服务独占 D-Bus 名称，同一用户会话只有一个接收实例。输出为追加式 UTF-8 JSONL。脚本异步发送，服务离线或写入失败期间的事件可能丢失。会话内能访问该服务的其他进程也可以构造事件。原型使用同一受信用户会话作为边界。
 
@@ -51,8 +51,30 @@ Collector 将状态转换直接追加到窗口事件使用的 JSONL 文件。`id
 | KScreenLocker | Session Bus · `org.freedesktop.ScreenSaver` · `/ScreenSaver` | `org.freedesktop.ScreenSaver` | `GetActive() → b` | `ActiveChanged(b)` |
 | systemd-logind | System Bus · `org.freedesktop.login1` · `/org/freedesktop/login1` | `org.freedesktop.login1.Manager` | `org.freedesktop.DBus.Properties.Get` 读取 `PreparingForSleep`，返回包含布尔值的 variant | `PrepareForSleep(b)` |
 
-两路监控分别绑定当前服务所有者，成功订阅并取得初始状态后只写变化。连接失败、接口不可用或服务所有者变化时，该来源进入未知状态并报告固定诊断。恢复后重新订阅并查询基线。睡眠流程返回时，锁屏监控再向当前 KScreenLocker 核对状态。
+两路监控分别绑定当前服务所有者，成功订阅并取得初始状态时写快照，此后写变化。连接失败、接口不可用或服务所有者变化时，该来源进入未知状态并报告固定诊断。恢复后重新订阅并查询基线。睡眠流程返回时，锁屏监控再向当前 KScreenLocker 核对状态。
 
 这些专用连接与 Collector 持有 `org.daytrace.Collector` 名称的主连接独立。某路监控失败时，其他可用来源继续工作。若主连接丢失，Collector 按原有行为退出，本次进程的全部观察期结束。每次退出均释放生命周期监控的监听器、连接和异步任务。
 
 四类生命周期事件由 Collector 直接追加到同一 JSONL 文件，时间戳精确到 UTC 毫秒，应用和标题留空。`RecordEvent(ssss) → b` 仍只接收三类窗口事件。语义与限制见[会话生命周期 ADR](adr/0003-session-lifecycle.md)。
+
+软件包和锁文件的项目版本为 0.0.4。原始事件使用独立的整数版本 `schema_version=1`。采集及重放安装入口均已通过用户桌面验收，见[测试计划](TEST_PLAN.md)。
+
+## Stage A 写入与离线读取
+
+窗口脚本仍使用 RecordEvent(ssss) → b 上报原三类事件。新 WindowSnapshot(ssss) → b 只接受窗口快照和空焦点。脚本随事件发送，另由 KWin QTimer 每 60 秒读取实际前台。Collector 订阅 KWin 名称所有者变化，按 90 秒有效期处理静默失联。空闲、锁屏与睡眠监控用 Python 内部回调写基线或失效。详细载荷、字段枚举和重放规则见[事件契约 ADR](adr/0004-event-contract.md)。
+
+events.py 校验四字段输入和 schema_version=1 的记录，read_record 按行解码两代格式。service.py 统一赋予 UUID、序号、UTC 毫秒观测时间和包含睡眠的运行内单调时间。服务独占文件锁，检测残缺尾行；写失败终止本 run。SIGINT/SIGTERM 的处理与窗口调用、监控通知在同一事件循环中同步排序。验证范围见[测试计划](TEST_PLAN.md)。
+
+## Stage B 离线处理
+
+processor.py 使用标准库和现有 read_record()，按物理顺序核对运行、重复、冲突和缺口。state.py 保存冻结的四维状态并纯函数推导有效分类。两个模块均可独立于桌面服务导入。events.py 向读取者提供固定错误类别，并与 Collector 共用窗口有效期常量。
+
+源码中的 boot_ms() 读取 CLOCK_BOOTTIME。回放只用运行内 elapsed_ms 定位状态变化，使用 observed_at 和 timestamp 解释时钟异常与样本年龄。输出接口、阈值与适用限制见[事件处理 ADR](adr/0005-event-processor.md)。
+
+## Stage C 活动区间
+
+sessions.py 消费 processor.Replay。Run.points 提供同毫秒最终状态，Run.cutoff 限制末段；Run.gaps、已接受证据的 observation_boundary 和可靠的异常诊断提供额外切点。RunSessions 保留原运行供溯源。statistics.py 按区间的整数毫秒累加，复用 Activity 枚举，输出五类状态时长与确定性排序的应用表。两模块均为标准库纯函数，可独立于桌面会话运行。见[ADR 0006](adr/0006-activity-sessions.md)。
+
+## Stage D 命令入口
+
+安装命令由 cli.main 按首参数分派。replay 使用 argparse 并依次调用 replay_file(path)、build_sessions(replay)、summarize_sessions(result)；Collector 分支沿用 service.main 的解析与启动逻辑。输出使用整数毫秒、确定性顺序与终端文本转义。普通文件检查针对已打开的描述符。接口、隐私及退出码见[离线 CLI ADR](adr/0007-offline-cli.md)。

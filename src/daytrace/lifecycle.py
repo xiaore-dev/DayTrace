@@ -97,9 +97,11 @@ async def _snapshot(bus: MessageBus, source: _Source, owner: str) -> bool:
 
 class _Monitor:
     def __init__(self, source: _Source, emit: Callable[[str], None],
+                 status: Callable[[str, str | None], None],
                  recheck_screen: Callable[[], None] | None = None) -> None:
         self.source = source
         self.emit = emit
+        self.status = status
         self.recheck_screen = recheck_screen
         self.refresh = asyncio.Event()
         self.owner: str | None = None
@@ -111,6 +113,7 @@ class _Monitor:
         self.owner = None
         self.state = None
         self.generation += 1
+        self.status(self.source.label, None)
 
     def _observe(self, value: bool) -> None:
         previous, self.state = self.state, value
@@ -162,6 +165,8 @@ class _Monitor:
         first = self.state is None
         self._observe(value)
         if first:
+            states = ("unlocked", "locked") if src == SCREEN else ("awake", "preparing")
+            self.status(src.label, states[value])
             print(f"DayTrace {src.label} monitor ready.", file=sys.stderr)
 
     async def _connected(self, bus: MessageBus) -> None:
@@ -218,15 +223,14 @@ class _Monitor:
             except Exception:
                 # Constructors, authentication and disconnects raise different backend exceptions.
                 pass
-            finally:
-                self._invalidate()
+            self._invalidate()
             print(f"DayTrace {self.source.label} monitor unavailable: D-Bus connection failed.", file=sys.stderr)
             await asyncio.sleep(RETRY_SECONDS)
 
 
-async def run_lifecycle_monitor(emit: Callable[[str], None]) -> None:
-    screen = _Monitor(SCREEN, emit)
-    sleep = _Monitor(SLEEP, emit, screen.refresh.set)
+async def run_lifecycle_monitor(emit: Callable[[str], None], status: Callable[[str, str | None], None]) -> None:
+    screen = _Monitor(SCREEN, emit, status)
+    sleep = _Monitor(SLEEP, emit, status, screen.refresh.set)
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(screen.run())
         tasks.create_task(sleep.run())

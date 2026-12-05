@@ -16,6 +16,7 @@ from dbus_next.aio import MessageBus
 from dbus_next.service import ServiceInterface, dbus_property, method, signal
 
 from daytrace import lifecycle
+from daytrace.events import EVENT_TYPES
 from daytrace.service import BUS_NAME, OBJECT_PATH
 
 pytestmark = pytest.mark.skipif(os.environ.get("DAYTRACE_DBUS_TEST") != "1",
@@ -129,7 +130,7 @@ def test_collector_observes_lock_sleep_and_resume_recheck(addresses: tuple[str, 
     events, log = tmp_path / "events.jsonl", tmp_path / "collector.log"
 
     def types() -> list[str]:
-        return [json.loads(row)["event_type"] for row in events.read_text().splitlines()]
+        return [kind for row in events.read_text().splitlines() if (kind := json.loads(row)["event_type"]) in EVENT_TYPES]
 
     async def run() -> None:
         screen, sleep = ScreenSaver(active=True), LoginManager()
@@ -140,6 +141,10 @@ def test_collector_observes_lock_sleep_and_resume_recheck(addresses: tuple[str, 
                 )
                 try:
                     await until(lambda: READY_SCREEN in log.read_text() and READY_SLEEP in log.read_text())
+                    snapshots = [json.loads(row) for row in events.read_bytes().splitlines()]
+                    assert {(r["source"], r["state"]) for r in snapshots if r["event_type"] == "source_snapshot"} == {
+                        ("screen", "locked"), ("sleep", "awake")
+                    }
                     assert types() == []
                     await record_window(bus)
                     sleep.PrepareForSleep(True)
@@ -168,7 +173,8 @@ def test_collector_observes_lock_sleep_and_resume_recheck(addresses: tuple[str, 
             assert "synthetic title" not in log.read_text()
             for line in events.read_text().splitlines()[1:]:
                 row = json.loads(line)
-                assert row["app"] == row["title"] == ""
+                if row["event_type"] != "window_activated":
+                    assert row["app"] == row["title"] == ""
                 assert row["timestamp"].endswith("Z")
 
     with daemon(session), daemon(system):
@@ -176,10 +182,11 @@ def test_collector_observes_lock_sleep_and_resume_recheck(addresses: tuple[str, 
 
 
 @asynccontextmanager
-async def observing(events: list[str]) -> AsyncIterator[io.StringIO]:
+async def observing(events: list[str], statuses: list | None = None) -> AsyncIterator[io.StringIO]:
     log = io.StringIO()
     with redirect_stderr(log):
-        task = asyncio.create_task(lifecycle.run_lifecycle_monitor(events.append))
+        statuses = statuses if statuses is not None else []
+        task = asyncio.create_task(lifecycle.run_lifecycle_monitor(events.append, lambda s, v: statuses.append((s, v))))
         try:
             yield log
         finally:
@@ -197,8 +204,9 @@ def test_missing_signal_and_owner_replacement(addresses: tuple[str, str]) -> Non
 
     async def run() -> None:
         events: list[str] = []
+        statuses = []
         sleep = LoginManager(preparing=True)
-        async with export(session, ScreenWithoutSignal()) as broken, export(system, sleep), observing(events) as log:
+        async with export(session, ScreenWithoutSignal()) as broken, export(system, sleep), observing(events, statuses) as log:
             await until(lambda: "screen monitor unavailable" in log.getvalue() and READY_SLEEP in log.getvalue())
             assert events == []
             sleep.PrepareForSleep(False)
@@ -210,6 +218,8 @@ def test_missing_signal_and_owner_replacement(addresses: tuple[str, str]) -> Non
                 await old_bus.release_name(SCREEN)
                 async with export(session, new):
                     await until(lambda: log.getvalue().count(READY_SCREEN) == 2)
+                    assert ("screen", None) in statuses[statuses.index(("screen", "locked")) + 1:]
+                    assert statuses[-1] == ("screen", "unlocked")
                     old.ActiveChanged(True)
                     old.ActiveChanged(False)
                     new.ActiveChanged(True)
@@ -295,7 +305,8 @@ def test_monitor_recovers_after_bus_restart(
 
     async def run() -> None:
         events: list[str] = []
-        async with export(other, survivor), observing(events) as log:
+        statuses = []
+        async with export(other, survivor), observing(events, statuses) as log:
             await until(lambda: other_ready in log.getvalue() and "D-Bus connection failed" in log.getvalue())
             survivor_transition(True)
             await until(lambda: events == expected[:1])
@@ -308,9 +319,41 @@ def test_monitor_recovers_after_bus_restart(
                 with daemon(address):
                     async with export(address, replacement):
                         await until(lambda: log.getvalue().count(ready) == generation)
+                        baseline = "locked" if source == "screen" else "preparing"
+                        history = [value for label, value in statuses if label == source]
+                        assert history.count(baseline) == generation
+                        assert history[-2:] == [None, baseline]
                         assert events == expected[:generation]
                         transition(False)
                         await until(lambda: events == expected[:generation + 1])
 
     with daemon(other):
+        asyncio.run(run())
+
+
+def test_replacement_supersedes_pending_initial_query(addresses: tuple[str, str]) -> None:
+    session, system = addresses
+
+    async def run() -> None:
+        statuses, events = [], []
+        async with export(session, ScreenSaver(active=True)) as old, export(system, LoginManager()):
+            pending = asyncio.get_running_loop().create_future()
+
+            def hold(msg: Message) -> bool:
+                if msg.message_type == MessageType.METHOD_CALL and msg.interface == SCREEN and msg.member == "GetActive":
+                    pending.set_result(msg)
+                    return True
+                return False
+
+            old.add_message_handler(hold)
+            async with observing(events, statuses) as log:
+                query = await asyncio.wait_for(pending, timeout=3)
+                await old.release_name(SCREEN)
+                async with export(session, ScreenSaver(active=False)):
+                    await old.send(Message.new_method_return(query, "b", [True]))
+                    await until(lambda: READY_SCREEN in log.getvalue())
+                    assert [v for s, v in statuses if s == "screen" and v is not None] == ["unlocked"]
+                    assert ("screen", None) in statuses and events == []
+
+    with daemon(session), daemon(system):
         asyncio.run(run())

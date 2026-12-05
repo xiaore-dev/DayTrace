@@ -19,9 +19,10 @@ class IdleState(Enum):
 
 
 class IdleDetector:
-    def __init__(self, emit: Callable[[str], None]) -> None:
+    def __init__(self, emit: Callable[[str], None], status: Callable[[str, str | None], None]) -> None:
         self.state = IdleState.UNKNOWN
         self.emit = emit
+        self.status = status
 
     def idled(self) -> None:
         if self.state is IdleState.ACTIVE:
@@ -110,32 +111,51 @@ async def _observe(detector: IdleDetector, seconds: int) -> None:
         else:
             notification = notifier.get_idle_notification(seconds * 1000, seat)
             mode = "DayTrace idle detection ready: compositor idle (v1, respects idle inhibitors)."
-        # The protocol defines each new notification as initially non-idle.
-        detector.state = IdleState.ACTIVE
-        notification.dispatcher["idled"] = lambda _proxy: detector.idled()
-        notification.dispatcher["resumed"] = lambda _proxy: detector.resumed()
+        # Notifications may arrive in the same dispatch as the sync acknowledgement.
+        # Fold those into the first confirmed baseline.
+        pending = IdleState.ACTIVE
+
+        def observe(idle: bool) -> None:
+            nonlocal pending
+            if withdrawn:
+                return
+            if detector.state is IdleState.UNKNOWN:
+                pending = IdleState.IDLE if idle else IdleState.ACTIVE
+            elif idle:
+                detector.idled()
+            else:
+                detector.resumed()
+
+        notification.dispatcher["idled"] = lambda _proxy: observe(True)
+        notification.dispatcher["resumed"] = lambda _proxy: observe(False)
         await _sync(display)
         if not withdrawn:
+            detector.state = pending
+            detector.status("idle", pending.value)
             print(mode, file=sys.stderr)
         while not withdrawn:
             await _receive(display)
         raise _Unavailable("Wayland seat or notifier was removed.")
 
 
-async def run_idle_detector(timeout_seconds: int, emit: Callable[[str], None]) -> None:
-    detector = IdleDetector(emit)
+async def run_idle_detector(timeout_seconds: int, emit: Callable[[str], None],
+                            status: Callable[[str, str | None], None]) -> None:
     while True:
+        detector = IdleDetector(emit, status)
         try:
             await _observe(detector, timeout_seconds)
         except ImportError:
+            status("idle", None)
             print("DayTrace idle detection unavailable: PyWayland idle binding is missing.", file=sys.stderr)
             return
         except _Unavailable as exc:
             reason = str(exc)
-        except (OSError, ValueError, RuntimeError):
+        except Exception:
+            # Binding/transport errors may carry platform data; keep diagnostics fixed.
             reason = "Wayland connection failed."
         finally:
             detector.state = IdleState.UNKNOWN
+        status("idle", None)
         print(f"DayTrace idle detection unavailable: {reason} Retrying in {RETRY_SECONDS} seconds.",
               file=sys.stderr)
         await asyncio.sleep(RETRY_SECONDS)

@@ -17,12 +17,17 @@ function signal() {
 function load(initialWindow) {
     const calls = [];
     const workspace = { activeWindow: initialWindow, windowActivated: signal() };
-    runInNewContext(script, { workspace, callDBus: (...args) => calls.push(args) });
+    class QTimer {
+        timeout = signal();
+        start() { this.started = true; }
+    }
+    const context = { workspace, QTimer, callDBus: (...args) => calls.push(args) };
+    runInNewContext(script, context);
     function activate(window) {
         workspace.activeWindow = window;
         workspace.windowActivated.emit(window);
     }
-    return { calls, workspace, activate };
+    return { calls, workspace, activate, timer: context.daytraceSnapshotTimer };
 }
 
 test('sends initial, switch and active-title events with one listener per window', () => {
@@ -64,7 +69,10 @@ test('handles no active window and windows without an application identifier', (
     activate(null);
     known.captionChanged.emit();
 
-    assert.deepEqual(calls.map(call => call.slice(5)), [['window_activated', 'editor', '']]);
+    assert.deepEqual(calls.map(call => [call[3], ...call.slice(5)]), [
+        ['WindowSnapshot', 'initial_none', '', ''], ['WindowSnapshot', 'unknown', '', ''],
+        ['RecordEvent', 'window_activated', 'editor', ''], ['WindowSnapshot', 'cleared', '', ''],
+    ]);
 });
 
 test('drops embedded NULs before marshalling a D-Bus string', () => {
@@ -74,9 +82,24 @@ test('drops embedded NULs before marshalling a D-Bus string', () => {
     window.resourceClass = 'app\0id';
     window.caption = 'synthetic';
     window.captionChanged.emit();
-    assert.equal(calls.length, 0);
+    assert.deepEqual(calls.map(c => c.slice(5)), [['initial_unknown', '', ''], ['unknown', '', '']]);
 
     window.resourceClass = 'editor';
     window.captionChanged.emit();
-    assert.deepEqual(calls[0].slice(5), ['title_changed', 'editor', 'synthetic']);
+    assert.deepEqual(calls.at(-1).slice(5), ['title_changed', 'editor', 'synthetic']);
+});
+
+test('timer resamples the actual foreground after a missed delivery', () => {
+    const { calls, workspace, timer } = load(null);
+    assert.equal(timer.started, true);
+    assert.equal(timer.interval, 60000);
+    workspace.activeWindow = { resourceClass: 'editor', caption: '合成', captionChanged: signal() };
+    timer.timeout.emit();
+    assert.deepEqual(calls.at(-1).slice(5), ['present', 'editor', '合成']);
+    workspace.activeWindow.caption = 'x'.repeat(4097);
+    timer.timeout.emit();
+    assert.deepEqual(calls.at(-1).slice(5), ['unknown', '', '']);
+    workspace.activeWindow = null;
+    timer.timeout.emit();
+    assert.deepEqual(calls.at(-1).slice(5), ['none', '', '']);
 });

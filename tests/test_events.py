@@ -52,3 +52,38 @@ def test_invalid_event(changes: dict[str, str]) -> None:
 def test_lifecycle_events_reject_window_metadata(event_type: str, app: str, title: str) -> None:
     with pytest.raises(ValueError):
         ActivityEvent(EVENT.timestamp, event_type, app, title)
+
+
+def test_read_mixed_generations_without_inventing_history() -> None:
+    from daytrace.events import Record, read_record
+
+    new = Record("2026-12-05T02:00:00.000Z", "source_snapshot", "", "", 1,
+                 "7cd13e26-6ce9-42c1-beb2-7a8551032801", 3, "2026-12-05T02:00:00.000Z", 17,
+                 "screen", "locked")
+    old, snapshot = map(read_record, (EVENT.json_line() + new.json_line()).splitlines())
+    assert old == EVENT and not hasattr(old, "run_id") and not hasattr(old, "observed_at")
+    assert snapshot == new
+
+
+@pytest.mark.parametrize("changes", [
+    {"schema_version": 2}, {"sequence": True}, {"run_id": "bad"}, {"elapsed_ms": -1},
+    {"observed_at": "2026-12-05T02:00:00Z"}, {"source": "window"}, {"title": "synthetic"},
+    {"state": "awake"}, {"extra": "synthetic"}, {"state": None}, {"current": False},
+])
+def test_invalid_versioned_record_has_fixed_diagnostic(changes: dict) -> None:
+    from daytrace.events import read_record
+
+    row = dict(timestamp=EVENT.timestamp, event_type="source_snapshot", app="", title="",
+               schema_version=1, run_id="7cd13e26-6ce9-42c1-beb2-7a8551032801", sequence=2,
+               observed_at=EVENT.timestamp, elapsed_ms=4, source="screen", state="locked")
+    row.update(changes)
+    with pytest.raises(ValueError, match="^invalid DayTrace record$"):
+        read_record(json.dumps(row))
+
+
+@pytest.mark.parametrize("line", [b'{"title":"synthetic"', EVENT.json_line().replace(b'"app":', b'"app":"second","app":'), b"[]", b"null", b"\xff"])
+def test_invalid_legacy_and_partial_lines_have_fixed_diagnostic(line: bytes) -> None:
+    from daytrace.events import read_record
+
+    with pytest.raises(ValueError, match="^invalid DayTrace record$"):
+        read_record(line)
