@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[co]
+.pytest_cache/
+.uv-cache/
+/.cache/
+
+# Local activity files and their backups
+*.jsonl
+*.jsonl.*
+
+# Temporary files from local tests
+/tmp/
+/.tmp/
+*.tmp
