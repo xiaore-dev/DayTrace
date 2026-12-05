@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -38,6 +39,7 @@ def private_bus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[sub
             address = daemon.stdout.readline().strip()
             assert address.startswith("unix:"), "Could not start a private D-Bus"
             monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", address)
+            monkeypatch.setenv("DBUS_SYSTEM_BUS_ADDRESS", address)
             yield daemon
         finally:
             if daemon.poll() is None:
@@ -70,10 +72,12 @@ def test_session_bus_round_trip_and_shutdown(
     assert duplicate.returncode == 1
     assert "D-Bus name" in duplicate.stderr
 
-    injected = busctl("call", BUS_NAME, OBJECT_PATH, BUS_NAME, "RecordEvent", "ssss",
-                      timestamp, "idle_started", "", "")
-    assert injected.returncode == 0, injected.stderr
-    assert injected.stdout.strip() == "b false"
+    for non_window in ("idle_started", "idle_ended", "screen_locked", "screen_unlocked",
+                       "system_suspended", "system_resumed"):
+        injected = busctl("call", BUS_NAME, OBJECT_PATH, BUS_NAME, "RecordEvent", "ssss",
+                          timestamp, non_window, "", "")
+        assert injected.returncode == 0, injected.stderr
+        assert injected.stdout.strip() == "b false"
 
     for event_type in ("initial_window", "window_activated", "invalid", "title_changed"):
         reply = busctl("call", BUS_NAME, OBJECT_PATH, BUS_NAME, "RecordEvent", "ssss",
@@ -102,8 +106,49 @@ def test_bus_disconnect(private_bus: subprocess.Popen[str], collector: subproces
     stdout, stderr = collector.communicate(timeout=5)
     assert collector.returncode == 1
     assert not stdout
-    assert stderr.splitlines() == [
+    # The two independent observers can report source loss in either order.
+    observer_errors = {
+        f"DayTrace {source} monitor unavailable: {reason}."
+        for source in ("screen", "sleep")
+        for reason in ("D-Bus connection failed", "service or interface unavailable")
+    }
+    assert [line for line in stderr.splitlines() if line not in observer_errors] == [
         "DayTrace is listening on the session bus.",
         "DayTrace idle detection unavailable: Wayland connection failed. Retrying in 30 seconds.",
         "DayTrace lost or could not open the session bus.",
     ]
+
+
+def test_system_bus_disconnect_during_auth_keeps_collector_responsive(
+    private_bus: subprocess.Popen[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A half-closed authentication socket must not spin inside the shared asyncio loop.
+    sock_path = tmp_path / "auth"
+    monkeypatch.setenv("DBUS_SYSTEM_BUS_ADDRESS", f"unix:path={sock_path}")
+    output = tmp_path / "events.jsonl"
+    log = tmp_path / "collector.log"
+    command = [str(Path(sys.executable).with_name("daytrace")), "--output", str(output)]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server, log.open("w") as stderr:
+        server.bind(str(sock_path))
+        server.listen(1)
+        server.settimeout(3)
+        with subprocess.Popen(command, stderr=stderr) as service:
+            try:
+                peer, _ = server.accept()
+                with peer, peer.makefile("rb") as auth:
+                    peer.settimeout(3)
+                    assert b"AUTH" in auth.readline()
+                    peer.shutdown(socket.SHUT_WR)
+                    deadline = time.monotonic() + 3
+                    while "sleep monitor unavailable" not in log.read_text():
+                        assert time.monotonic() < deadline, "No diagnostic after authentication EOF"
+                        time.sleep(0.02)
+                    result = busctl("call", BUS_NAME, OBJECT_PATH, BUS_NAME, "RecordEvent", "ssss",
+                                    "2026-12-05T00:00:00Z", "window_activated", "example", "test")
+                    assert result.stdout.strip() == "b true"
+                    assert json.loads(output.read_bytes())["event_type"] == "window_activated"
+                service.terminate()
+                assert service.wait(timeout=3) == 0
+            finally:
+                if service.poll() is None:
+                    service.kill()

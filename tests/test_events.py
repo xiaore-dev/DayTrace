@@ -45,3 +45,10 @@ def test_normalize_zero_offset_and_allow_empty_title() -> None:
 def test_invalid_event(changes: dict[str, str]) -> None:
     with pytest.raises(ValueError):
         replace(EVENT, **changes)
+
+
+@pytest.mark.parametrize("event_type", ["screen_locked", "screen_unlocked", "system_suspended", "system_resumed"])
+@pytest.mark.parametrize(("app", "title"), [("example", ""), ("", "合成标题")])
+def test_lifecycle_events_reject_window_metadata(event_type: str, app: str, title: str) -> None:
+    with pytest.raises(ValueError):
+        ActivityEvent(EVENT.timestamp, event_type, app, title)

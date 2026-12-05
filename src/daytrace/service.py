@@ -6,7 +6,6 @@ import os
 import signal
 import stat
 import sys
-from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
@@ -18,6 +17,7 @@ from dbus_next.service import ServiceInterface, method
 
 from daytrace.events import ActivityEvent, WINDOW_EVENT_TYPES
 from daytrace.idle import run_idle_detector
+from daytrace.lifecycle import run_lifecycle_monitor
 
 BUS_NAME = "org.daytrace.Collector"
 OBJECT_PATH = "/org/daytrace/Collector"
@@ -37,7 +37,7 @@ class Collector(ServiceInterface):
             return False
         return self._append(timestamp, event_type, app, title)
 
-    def record_idle(self, event_type: str) -> None:
+    def record_state(self, event_type: str) -> None:
         timestamp = datetime.now(UTC).isoformat(timespec="milliseconds")
         self._append(timestamp, event_type, "", "")
 
@@ -86,13 +86,16 @@ async def serve(output: BinaryIO, idle_timeout: int = DEFAULT_IDLE_TIMEOUT) -> i
             print("DayTrace could not acquire its D-Bus name. Check for another collector.", file=sys.stderr)
             return 1
         print("DayTrace is listening on the session bus.", file=sys.stderr)
-        idle = asyncio.create_task(run_idle_detector(idle_timeout, collector.record_idle))
+        observers = (
+            asyncio.create_task(run_idle_detector(idle_timeout, collector.record_state)),
+            asyncio.create_task(run_lifecycle_monitor(collector.record_state)),
+        )
         try:
             await bus.wait_for_disconnect()
         finally:
-            idle.cancel()
-            with suppress(asyncio.CancelledError):
-                await idle
+            for task in observers:
+                task.cancel()
+            await asyncio.gather(*observers, return_exceptions=True)
         return 0
     finally:
         for sig in signals:

@@ -1,5 +1,74 @@
 # DayTrace 测试计划与验收记录
 
+## v0.0.3 会话生命周期
+
+### 真实桌面验收记录
+
+**锁屏、解锁、休眠与唤醒已通过真实桌面验收。** 用户在 Arch Linux 的 KDE Plasma 6.8.3 Wayland 会话中完成验收，使用 KWin 6.8.3 和 Python 3.12.16。
+
+| 检查项 | 实际结果 |
+| --- | --- |
+| 生命周期事件 | JSONL 共记录 8 条生命周期事件。其中 `screen_locked` 3 条、`screen_unlocked` 3 条、`system_suspended` 1 条、`system_resumed` 1 条。本轮未出现重复状态转换。 |
+| 锁屏与解锁 | 前两次锁屏通知到对应解锁通知的间隔分别为 16.464 秒和 12.458 秒。 |
+| 休眠与唤醒 | 休眠准备通知与恢复通知相隔 29.776 秒。该值衡量 Collector 收到两条通知的间隔。 |
+| 锁屏与休眠重叠 | 休眠准备通知与第三次锁屏通知相隔 2 毫秒。恢复通知后经过 8.071 秒才收到解锁通知，期间屏幕仍处于锁定状态。 |
+| 事件字段 | 8 条生命周期事件均使用 UTC 毫秒时间戳，`app` 和 `title` 均为空字符串。 |
+| 退出与资源释放 | 按 `Ctrl+C` 后 Collector 正常退出。用户会话总线对 `org.daytrace.Collector` 的 `NameHasOwner` 查询返回 `b false`。 |
+
+此次验收覆盖上述桌面操作。长期运行稳定性仍待验证。Collector 被动监听 logind，系统进入休眠前的写入和持久化时机没有保证。监控断线期间的变化可能缺失，重连时仅重新建立基线。
+
+### 本机只读探针
+
+在 Arch Linux、Plasma/KWin/KScreenLocker 6.8.3、systemd 262.2 和 Python 3.12.16 下实测。通过 `busctl introspect` 确认 KScreenLocker 提供 `GetActive() → b` 与 `ActiveChanged(b)`，logind 提供 `PreparingForSleep` 布尔属性与 `PrepareForSleep(b)`。以下两个只读查询均成功返回 `b false`。这个值只代表查询当时的状态。
+
+```bash
+busctl --user --auto-start=no call org.freedesktop.ScreenSaver /ScreenSaver \
+    org.freedesktop.ScreenSaver GetActive
+busctl --system --auto-start=no get-property org.freedesktop.login1 /org/freedesktop/login1 \
+    org.freedesktop.login1.Manager PreparingForSleep
+```
+
+在同一桌面以生产监控模块被动订阅，两路均报告就绪，随后取消任务并退出。此项覆盖订阅与初始化。
+
+### 自动化测试结果
+
+| 环境和命令 | 实际结果 |
+| --- | --- |
+| 改动前的 `v0.0.2` 标签 | 完整 pytest 39 项通过，KWin JavaScript 测试 3 项通过。 |
+| v0.0.3 · `uv run --locked pytest` | 44 项通过，10 项私有总线联调按默认配置跳过。涵盖四类新事件的字段校验、与空闲和窗口事件交错写入同一 JSONL、UTC 毫秒时间戳。 |
+| v0.0.3 · `DAYTRACE_DBUS_TEST=1 uv run --locked pytest` | **54 项全部通过**。以独立的私有会话总线和模拟系统总线运行生命周期联调，其中一项通过 Collector 的实际命令行入口写入 JSONL。 |
+| v0.0.3 · `node tests/kwin.test.cjs` | 原有 3 项 KWin 脚本模拟测试全部通过。 |
+
+模拟 KScreenLocker 和 logind 覆盖了启动时已锁屏或正在准备睡眠、重复通知、唤醒后仍锁屏、唤醒核对发现变化，以及迟到的查询结果与新信号竞争。故障用例覆盖接口缺失、服务换主、旧所有者信号和认证中断。分别重启两条私有总线时，独立运行的监控模块能够重新订阅，另一来源仍可接收事件。取消监控后，两条总线的连接名称列表均恢复至启动前。另有 Collector 回归用例验证其导出窗口接口的主连接丢失后会退出。
+
+### 真实桌面复测步骤
+
+1. 在日常 Plasma Wayland 会话的项目目录中启动 Collector，使用私有临时文件。等终端分别出现 `DayTrace screen monitor ready.` 和 `DayTrace sleep monitor ready.`。核对启动本身没有生成生命周期事件。
+
+   ```bash
+   uv sync --locked
+   test_dir=$(mktemp -d)
+   .venv/bin/daytrace --output "$test_dir/events.jsonl"
+   ```
+
+2. 手动使用 Plasma 菜单锁屏，随后正常解锁。预期记录一条 `screen_locked` 和一条 `screen_unlocked`。如需同时验证兼容性，可按 README 加载 KWin 脚本，使用合成标题的测试窗口核对窗口事件。
+3. 由用户在方便时通过桌面菜单让系统睡眠，再手动唤醒。预期出现 `system_suspended` 和 `system_resumed`。根据现有桌面设置核对屏幕状态。若唤醒后仍锁屏，应等用户实际解锁才出现 `screen_unlocked`。保留两种来源各自的观察顺序，不要求它们以固定顺序到达。
+4. 返回终端按 `Ctrl+C`。下面的命令只显示本次生命周期事件的时间和类型，并核对空字段。记录本次观察到的顺序及条数即可。
+
+   ```bash
+   .venv/bin/python - "$test_dir/events.jsonl" <<'PY'
+   import json, sys
+   with open(sys.argv[1], encoding="utf-8") as events:
+       for line in events:
+           row = json.loads(line)
+           if row["event_type"] in {"screen_locked", "screen_unlocked", "system_suspended", "system_resumed"}:
+               assert row["app"] == row["title"] == ""
+               print(row["timestamp"], row["event_type"])
+   PY
+   ```
+
+5. 如需复测“启动时已锁屏”，使用另一个空文件，在 Bash 运行 `(sleep 15 && exec .venv/bin/daytrace --output "$test_dir/already-locked.jsonl") &`，保存 `collector_pid=$!`。在 15 秒内由用户手动锁屏，等服务完成订阅后解锁，随后 `kill -TERM "$collector_pid"` 并 `wait "$collector_pid"`。预期首条锁屏来源的事件是此次解锁，没有历史锁屏时间。
+
 ## v0.0.2 真实桌面验收记录
 
 **输入空闲检测已通过真实桌面验收。** 用户在 Arch Linux 的 KDE Plasma 6.8.3 Wayland 会话中完成验收，使用 KWin 6.8.3、`ext_idle_notifier_v1` v2 和 Python 3.12.16。
@@ -101,11 +170,12 @@ v0.0.1 默认运行结果为 16 项通过、3 项联调跳过。设置 `DAYTRACE
 uv sync --locked
 dbus-run-session -- bash
 test_dir=$(mktemp -d)
-env -u WAYLAND_SOCKET WAYLAND_DISPLAY="$test_dir/absent" .venv/bin/daytrace --output "$test_dir/events.jsonl" &
+env -u WAYLAND_SOCKET WAYLAND_DISPLAY="$test_dir/absent" DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+    .venv/bin/daytrace --output "$test_dir/events.jsonl" &
 collector_pid=$!
 ```
 
-以上命令使用不存在的 Wayland 套接字隔离桌面。服务报告 D-Bus 就绪和 Wayland 连接失败后执行以下调用。预期依次返回 `b true`、`b false`，输出文件只有第一条消息。
+以上命令使用不存在的 Wayland 套接字，两条 D-Bus 地址均指向测试总线。服务报告 D-Bus 就绪后执行以下调用。预期依次返回 `b true`、`b false`，输出文件只有第一条消息。
 
 ```bash
 busctl --user call org.daytrace.Collector /org/daytrace/Collector org.daytrace.Collector \

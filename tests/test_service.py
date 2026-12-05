@@ -23,21 +23,24 @@ def test_idle_timeout_rejects_invalid_values(value: str) -> None:
         idle_timeout_seconds(value)
 
 
-def test_window_and_idle_events_append_to_the_same_file(tmp_path: Path) -> None:
+def test_window_and_concurrent_states_append_to_the_same_file(tmp_path: Path) -> None:
     path = tmp_path / "events.jsonl"
+    states = ["idle_started", "screen_locked", "system_suspended", "system_resumed",
+              "screen_unlocked", "idle_ended"]
     before = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     with open_output(path) as output:
         collector = Collector(output)
         collector.record_event(TIMESTAMP, "window_activated", "example", "合成标题")
-        collector.record_idle("idle_started")
-        collector.record_idle("idle_ended")
+        for event_type in states:
+            collector.record_state(event_type)
     after = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    assert [row["event_type"] for row in rows] == ["window_activated", "idle_started", "idle_ended"]
+    assert [row["event_type"] for row in rows] == ["window_activated", *states]
     for row in rows[1:]:
         assert set(row) == {"timestamp", "event_type", "app", "title"}
         assert row["app"] == row["title"] == ""
         assert row["timestamp"].endswith("Z")
+        assert len(row["timestamp"].split(".")[1]) == 4  # Three digits followed by Z.
         assert before <= row["timestamp"] <= after
 
 

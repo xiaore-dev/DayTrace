@@ -5,6 +5,7 @@
 | 桌面 | Arch Linux、KDE Plasma 6.8.3、KWin 6.8.3、Wayland | 提供窗口属性及焦点、标题变化信号。 |
 | 发送端 | KWin Scripting JavaScript | 监听 `windowActivated` 和窗口 `captionChanged`，通过 `callDBus` 发送四个字符串。 |
 | 空闲检测 | PyWayland 0.4.19、Wayland `ext-idle-notify-v1` | 在当前用户的 Wayland 连接上监听所选 seat 的 `idled`、`resumed`。 |
+| 会话生命周期 | `asyncio`、`dbus-next`、KScreenLocker、systemd-logind | 通过独立的会话总线及系统总线连接查询基线，订阅锁屏和睡眠流程信号。 |
 | 接收端 | Python 3.12+、`asyncio`、`dbus-next` | 在用户会话总线上导出接口，校验事件并写入本地文件。 |
 | 工具 | uv、pytest、Node.js（可选） | 锁定依赖、运行 Python 测试，以及用模拟 KWin 对象测试 JavaScript。 |
 
@@ -42,3 +43,16 @@ KWin 用 `Date.toISOString()` 在事件源生成 UTC 时间戳。服务校验日
 Collector 将状态转换直接追加到窗口事件使用的 JSONL 文件。`idle_started` 和 `idle_ended` 的 `app`、`title` 均为 `""`。`timestamp` 取 Collector 处理通知时的 UTC 时间，保留三位小数秒。协议事件没有原始输入时间戳。D-Bus 方法收到空闲事件名会返回 `false`。
 
 绑定与版本的选择依据见[空闲检测 ADR](adr/0002-idle-detection.md)。时序及验收标准见 [PRD](PRD.md) 和[测试计划](TEST_PLAN.md)。
+
+## 锁屏与睡眠流程
+
+| 来源 | 总线、服务及对象路径 | 接口 | 初始读取 | 订阅 |
+| --- | --- | --- | --- | --- |
+| KScreenLocker | Session Bus · `org.freedesktop.ScreenSaver` · `/ScreenSaver` | `org.freedesktop.ScreenSaver` | `GetActive() → b` | `ActiveChanged(b)` |
+| systemd-logind | System Bus · `org.freedesktop.login1` · `/org/freedesktop/login1` | `org.freedesktop.login1.Manager` | `org.freedesktop.DBus.Properties.Get` 读取 `PreparingForSleep`，返回包含布尔值的 variant | `PrepareForSleep(b)` |
+
+两路监控分别绑定当前服务所有者，成功订阅并取得初始状态后只写变化。连接失败、接口不可用或服务所有者变化时，该来源进入未知状态并报告固定诊断。恢复后重新订阅并查询基线。睡眠流程返回时，锁屏监控再向当前 KScreenLocker 核对状态。
+
+这些专用连接与 Collector 持有 `org.daytrace.Collector` 名称的主连接独立。某路监控失败时，其他可用来源继续工作。若主连接丢失，Collector 按原有行为退出，本次进程的全部观察期结束。每次退出均释放生命周期监控的监听器、连接和异步任务。
+
+四类生命周期事件由 Collector 直接追加到同一 JSONL 文件，时间戳精确到 UTC 毫秒，应用和标题留空。`RecordEvent(ssss) → b` 仍只接收三类窗口事件。语义与限制见[会话生命周期 ADR](adr/0003-session-lifecycle.md)。
