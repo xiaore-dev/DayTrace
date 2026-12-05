@@ -6,6 +6,8 @@ import os
 import signal
 import stat
 import sys
+from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
 
@@ -14,10 +16,13 @@ from dbus_next.aio import MessageBus
 from dbus_next.errors import AuthError, DBusError, InvalidAddressError
 from dbus_next.service import ServiceInterface, method
 
-from daytrace.events import ActivityEvent
+from daytrace.events import ActivityEvent, WINDOW_EVENT_TYPES
+from daytrace.idle import run_idle_detector
 
 BUS_NAME = "org.daytrace.Collector"
 OBJECT_PATH = "/org/daytrace/Collector"
+DEFAULT_IDLE_TIMEOUT = 300
+MAX_IDLE_TIMEOUT = (2**32 - 1) // 1000  # Wayland timeout is a uint32 in milliseconds.
 
 
 class Collector(ServiceInterface):
@@ -28,6 +33,15 @@ class Collector(ServiceInterface):
     @method(name="RecordEvent")
     def record_event(self, timestamp: 's', event_type: 's', app: 's', title: 's') -> 'b':
         # dbus-next reads D-Bus signatures from these annotations.
+        if event_type not in WINDOW_EVENT_TYPES:
+            return False
+        return self._append(timestamp, event_type, app, title)
+
+    def record_idle(self, event_type: str) -> None:
+        timestamp = datetime.now(UTC).isoformat(timespec="milliseconds")
+        self._append(timestamp, event_type, "", "")
+
+    def _append(self, timestamp: str, event_type: str, app: str, title: str) -> bool:
         try:
             line = ActivityEvent(timestamp, event_type, app, title).json_line()
         except ValueError:
@@ -57,7 +71,7 @@ def open_output(path: Path) -> BinaryIO:
         raise
 
 
-async def serve(output: BinaryIO) -> int:
+async def serve(output: BinaryIO, idle_timeout: int = DEFAULT_IDLE_TIMEOUT) -> int:
     bus = await MessageBus(bus_type=BusType.SESSION).connect()
     loop = asyncio.get_running_loop()
     signals = (signal.SIGINT, signal.SIGTERM)
@@ -65,13 +79,20 @@ async def serve(output: BinaryIO) -> int:
         loop.add_signal_handler(sig, bus.disconnect)
 
     try:
-        bus.export(OBJECT_PATH, Collector(output))
+        collector = Collector(output)
+        bus.export(OBJECT_PATH, collector)
         reply = await bus.request_name(BUS_NAME, NameFlag.DO_NOT_QUEUE)
         if reply != RequestNameReply.PRIMARY_OWNER:
             print("DayTrace could not acquire its D-Bus name. Check for another collector.", file=sys.stderr)
             return 1
         print("DayTrace is listening on the session bus.", file=sys.stderr)
-        await bus.wait_for_disconnect()
+        idle = asyncio.create_task(run_idle_detector(idle_timeout, collector.record_idle))
+        try:
+            await bus.wait_for_disconnect()
+        finally:
+            idle.cancel()
+            with suppress(asyncio.CancelledError):
+                await idle
         return 0
     finally:
         for sig in signals:
@@ -81,11 +102,23 @@ async def serve(output: BinaryIO) -> int:
             await bus.wait_for_disconnect()
 
 
+def idle_timeout_seconds(value: str) -> int:
+    try:
+        seconds = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("idle timeout must be an integer number of seconds") from None
+    if not 1 <= seconds <= MAX_IDLE_TIMEOUT:
+        raise argparse.ArgumentTypeError(f"idle timeout must be between 1 and {MAX_IDLE_TIMEOUT} seconds")
+    return seconds
+
+
 def main() -> int:
     state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     parser = argparse.ArgumentParser(description="Collect DayTrace activity on the session bus.")
     parser.add_argument("--output", type=Path, default=state_home / "daytrace/events.jsonl",
                         help="local JSON Lines activity file")
+    parser.add_argument("--idle-timeout", type=idle_timeout_seconds, default=DEFAULT_IDLE_TIMEOUT,
+                        metavar="SECONDS", help="input idle threshold in seconds (default: %(default)s)")
     args = parser.parse_args()
 
     try:
@@ -95,7 +128,7 @@ def main() -> int:
         return 1
     try:
         with output:
-            return asyncio.run(serve(output))
+            return asyncio.run(serve(output, args.idle_timeout))
     except KeyboardInterrupt:
         return 0
     except (AuthError, DBusError, InvalidAddressError, OSError, EOFError):

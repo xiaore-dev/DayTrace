@@ -1,13 +1,13 @@
 [project]
 name = "daytrace"
-version = "0.1.0"
+version = "0.0.2"
 description = "Local activity collection for KDE Plasma Wayland"
 readme = "README.md"
 authors = [
     { name = "x1975544-cloud", email = "xiaore2004@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = ["dbus-next>=0.2.3,<0.3"]
+dependencies = ["dbus-next>=0.2.3,<0.3", "pywayland>=0.4.19,<0.5"]
 
 [project.scripts]
 daytrace = "daytrace.service:main"

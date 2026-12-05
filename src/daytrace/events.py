@@ -5,7 +5,9 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
-EVENT_TYPES = {"initial_window", "window_activated", "title_changed"}
+WINDOW_EVENT_TYPES = {"initial_window", "window_activated", "title_changed"}
+IDLE_EVENT_TYPES = {"idle_started", "idle_ended"}
+EVENT_TYPES = WINDOW_EVENT_TYPES | IDLE_EVENT_TYPES
 UTC_TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)"
@@ -31,6 +33,10 @@ class ActivityEvent:
 
         if self.event_type not in EVENT_TYPES:
             raise ValueError("unknown activity event type")
+        if self.event_type in IDLE_EVENT_TYPES:
+            if self.app != "" or self.title != "":
+                raise ValueError("idle events must have empty application and title")
+            return
         if not self.app.strip() or len(self.app) > 256 or "\0" in self.app:
             raise ValueError("invalid application identifier")
         if len(self.title) > 4096 or "\0" in self.title:

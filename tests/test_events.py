@@ -39,6 +39,8 @@ def test_normalize_zero_offset_and_allow_empty_title() -> None:
     {"app": "a\0b"},
     {"title": "a" * 4097},
     {"title": "a\0b"},
+    {"event_type": "idle_started", "title": ""},
+    {"event_type": "idle_ended", "app": ""},
 ])
 def test_invalid_event(changes: dict[str, str]) -> None:
     with pytest.raises(ValueError):

@@ -27,6 +27,8 @@ def busctl(*args: str) -> subprocess.CompletedProcess[str]:
 @pytest.fixture
 def private_bus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[subprocess.Popen[str]]:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("WAYLAND_DISPLAY", "daytrace-test-missing")
+    monkeypatch.delenv("WAYLAND_SOCKET", raising=False)
     with subprocess.Popen(
         ["dbus-daemon", "--session", "--nofork", "--nosyslog", "--print-address=1"],
         stdout=subprocess.PIPE, text=True,
@@ -68,6 +70,11 @@ def test_session_bus_round_trip_and_shutdown(
     assert duplicate.returncode == 1
     assert "D-Bus name" in duplicate.stderr
 
+    injected = busctl("call", BUS_NAME, OBJECT_PATH, BUS_NAME, "RecordEvent", "ssss",
+                      timestamp, "idle_started", "", "")
+    assert injected.returncode == 0, injected.stderr
+    assert injected.stdout.strip() == "b false"
+
     for event_type in ("initial_window", "window_activated", "invalid", "title_changed"):
         reply = busctl("call", BUS_NAME, OBJECT_PATH, BUS_NAME, "RecordEvent", "ssss",
                        timestamp, event_type, "daytrace-test", title)
@@ -97,5 +104,6 @@ def test_bus_disconnect(private_bus: subprocess.Popen[str], collector: subproces
     assert not stdout
     assert stderr.splitlines() == [
         "DayTrace is listening on the session bus.",
+        "DayTrace idle detection unavailable: Wayland connection failed. Retrying in 30 seconds.",
         "DayTrace lost or could not open the session bus.",
     ]

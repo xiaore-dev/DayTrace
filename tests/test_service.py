@@ -1,13 +1,44 @@
+import argparse
 import io
 import json
 import stat
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from daytrace.service import Collector, open_output
+from daytrace.service import Collector, idle_timeout_seconds, open_output
 
 TIMESTAMP = "2026-12-05T02:00:00Z"
+
+
+@pytest.mark.parametrize("value", ["1", "10", "300", "4294967"])
+def test_idle_timeout_accepts_whole_seconds(value: str) -> None:
+    assert idle_timeout_seconds(value) == int(value)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "4294968", "0.5", "invalid"])
+def test_idle_timeout_rejects_invalid_values(value: str) -> None:
+    with pytest.raises(argparse.ArgumentTypeError):
+        idle_timeout_seconds(value)
+
+
+def test_window_and_idle_events_append_to_the_same_file(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    before = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    with open_output(path) as output:
+        collector = Collector(output)
+        collector.record_event(TIMESTAMP, "window_activated", "example", "合成标题")
+        collector.record_idle("idle_started")
+        collector.record_idle("idle_ended")
+    after = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [row["event_type"] for row in rows] == ["window_activated", "idle_started", "idle_ended"]
+    for row in rows[1:]:
+        assert set(row) == {"timestamp", "event_type", "app", "title"}
+        assert row["app"] == row["title"] == ""
+        assert row["timestamp"].endswith("Z")
+        assert before <= row["timestamp"] <= after
 
 
 def test_collector_rejects_invalid_events_and_writes_valid_events() -> None:
