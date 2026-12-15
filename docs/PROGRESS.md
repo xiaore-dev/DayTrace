@@ -1,5 +1,42 @@
 # 开发进度 · v0.0.4 最终验收通过
 
+## Android 本地事件原型 · 2026-12-15
+
+在跨平台审计基础上新增 `android/` Kotlin + Jetpack Compose 子项目，并从内存展示推进到用户主动同步及 app-private JSONL 持久化。当前仍是能力原型：不写 DayTrace schema 1、不推导统一状态、不运行后台服务。子项目实现和限制见 [`android/README.md`](../android/README.md)。
+
+- 使用 JDK 25、Gradle 9.6、AGP 9.5.3、API 37.0 SDK 和 Compose BOM 2026.09.00；最新 2026.12.00 BOM 依赖要求 compileSdk 37.1，本机未安装，暂固定兼容版本。
+- 用户点击后查询最近 24 小时白名单 UsageEvents；原始事件与查询检查点保存到 `filesDir/android-usage-events.jsonl`，通过 `AtomicFile` 写入并以稳定 SHA-256 ID 去重。记录事件 epoch 时间、观察 epoch/elapsed 时间、类型和 package name；class name 只参与 ID，不持久化。未申请网络权限，不采集标题/输入内容。
+- Android 14/API 34 Google 模拟器：早期版本首轮保存 62 条并成功重复去重；加入同签名出现序号后重新安装验证为首轮 63 条、第二轮新增 0 条且总数保持 63；用户确认清除后文件移除且 UI 计数归零。测试 APK 随后卸载。此前的无权限/授权读取行为也已验证。
+- Android instrumentation 现有 34 个用例并在 API 34 模拟器全部通过（34 passed、0 failed）：10 项覆盖原始日志仓储边界，7 项 parser，9 项 Replay/Session/Statistics 及异常边界，2 项原始 UsageEvents typed normalizer，6 项 UiAutomator UI/权限/typed signal 展示边界。测试仅修改应用 AppOp 并在结束时恢复默认。`connectedDebugAndroidTest` 构建并运行成功。
+- 纯 Kotlin 核心现有四维状态模型/分类器、schema 1 与 legacy parser、Replay、Session、Statistics。Replay 对照 v0.0.4 的 run/sequence/elapsed/gap/UNKNOWN/TTL/wall-clock 规则；Session 用半开整数毫秒区间及 gap/观察边界；Statistics 对 run 独立求和并守恒 ACTIVE 应用时长。4 个 JVM 分类器测试通过。
+- 新增 `WallElapsedClockBridge` 纯 Kotlin 双锚点映射原型，要求相同且非空的调用方 boot epoch ID、事件时间落在锚点内、并由调用方显式给出漂移上限；时间外不外推，跨 boot、回拨、elapsed 不递增、漂移超限均拒绝。6 个 JVM 测试通过。算法未接入采集器；当前每次 24 小时查询只保存完成时的一个锚点，不能用它映射此前历史事件；线性插值、boot identity 获取方式及漂移策略仍待实机验证。
+- 主界面现在调用 `UsageObservationNormalizer` 展示 Activity、Keyguard、屏幕交互、设备 marker 和用户交互 typed facts，并显示每类信号的解释限制；明确注明不是 DayTrace Activity state。UiAutomator 合成日志验证事件文本可见且没有 `ACTIVE` 标签。
+- 同步成功、权限拒绝和空结果后，主界面统一从 app-private journal snapshot 恢复最近事件，避免把“本次查询返回数”误当成本地存量并清空旧数据显示。新增 UI 回归验证拒绝同步后旧事件仍可见。
+- 在 Android 14/API 34 模拟器用最新 debug APK 实际授权并查询最近 24 小时：UsageStats 返回并保存 339 条白名单事件，界面展示最近 200 条 typed observations，确认真实 Activity 生命周期信号按候选事实显示而未标成 ACTIVE。随后测试清理阶段清空了 app-private 日志并卸载应用；Usage Access 恢复默认。该短时模拟器观察不代表真实设备或 OEM 的完整性。
+- API 34 instrumentation 直接载入 `docs/cross-platform/fixtures/*.jsonl` 和 `expected.json`，13 组均核对 run 数、正常停止数、诊断码、所有 session 边界/分类/app/title/质量标志、五类统计及 app 时长/排序，全部一致。该规则核心暂未接入原始 Android UsageEvents；Android idle/sleep 仍未观测、没有补造状态。
+- 三次 `:app:assembleDebug` 均成功；模拟器 UI 检查发现并修复了窄屏按钮横向溢出。Linux `uv run --locked pytest`：242 passed、15 skipped。没有修改 Linux 业务代码、schema 1 或 v0.0.4 tag。
+- 新增 [`08-android-local-journal-contract.md`](cross-platform/08-android-local-journal-contract.md)，定义私有 JSONL 记录、时间字段、检查点和去重边界。实现格式/字段、时间/计数、UUID、event ID、类型与 checkpoint-event 关联校验；AtomicFile 故障注入验证提交失败后旧日志保留。UsageEvents 没有已验证的跨查询全局 ID；若系统重排/漏事件仍可能重复或误去重。日志当前不设保留期限且全量重写，容量策略待决。
+- 原型没有后台采集、持久游标、历史回补、跨重启连续 run，也没有把原始 UsageEvents typed facts 转换为 DayTrace schema 1。Replay 的异常边界专项已覆盖序号冲突/回退、交错 run、墙钟异常、无效窗口年龄与 current=false。真实设备/OEM 行为与产品最低 Android 版本仍未验证；下一步按实机计划验证权限、时钟变化、重启和多窗口，再决定采集承诺与 schema。
+
+## 跨平台核心规范审计 · 2026-12-14
+
+以 tag `v0.0.4`（`e3b416e`）审计 Linux 现有实现并新增 `docs/cross-platform/` 七份规范文档。未修改 Linux 业务代码、事件 schema、Git tag；未提交。本阶段 Android 验证仅使用 `/tmp/daytrace-usagestats-probe` 临时副本和 Android 14/API 34 Google 模拟器，原 Android Studio 模板及 DayTrace 仓库未修改。
+
+- 完成 Event、四维 State、Replay、Session、Statistics 的代码核对和黄金样例草案；schema 1 暂不升级，需基于 Android 真实语义缺口再决定。
+- 新增十三组 schema 1/历史/Android 能力 JSONL 黄金夹具及机器可读期望结果，覆盖 ACTIVE→IDLE 守恒、睡眠返回后仍锁屏、TTL、sequence gap、墙钟异常、旧格式、同毫秒、多 run、无界缺口、零时长 run、Android 能力缺失和历史回填回退；由 v0.0.4 Python 离线回放器逐项核对，供未来 Kotlin 对照。
+- 增补 Android 前台已知但 idle 未知的第十一条夹具，明确当前分类会给 UNKNOWN；该问题列为 Android 统计口径产品决策，未改既有规则。
+- 增加 Android sleep 未知的第十二条夹具，确认高优先级 Sleep UNKNOWN 足以阻断全部 Activity 分类；核实 Android multi-resume 可能同时有多个 RESUMED Activity，单一窗口归属尚无映射规则。
+- 增加 Android 历史回填 elapsed 回退的第十三条夹具：v0.0.4 拒绝旧事件并保留 UNKNOWN gap，明确当前 run 契约不能直接容纳 Collector 启动前的查询结果。
+- 补充 Android OS 重启边界：UsageEvents 仅留存数天，DEVICE_SHUTDOWN 时间是最后持久化时间而非精确关机边界；需按 boot 分 run 并保留旧 run 未知尾部，真实重启测试尚未执行。
+- 明确 schema 1 与 Android 历史补录的结构冲突：旧 UsageEvents 可能早于新 Collector 的 started，但 schema 1 sequence/elapsed 要求按 run 单调；是否承诺补录将决定只用 schema 1 gap 还是设计 backfill/import 契约及评估 schema 2。
+- 在 DECISIONS.md 增加分类口径 A/B/C 与历史补录 A/B/C 方案及建议默认路线，供 Android 正式采集实现前确认产品语义。
+- 新增 Android 验证计划，明确真机/OEM 矩阵、权限、Activity、Keyguard、输入空闲、force-stop/OS 重启、时钟、多窗口场景及进入实现的验收门槛。
+- UsageStats 临时探针验证到 Activity 前后台、屏幕交互、Keyguard 显示/隐藏事件；无权限时 queryEvents 仍返回非空空结果，需独立检查授权状态。强制停止后重启可在短时间窗口查询到历史事件。
+- 官方时间契约核对确认 UsageEvents 使用 epoch wall-clock 毫秒，而 `SystemClock.elapsedRealtime()` 是包含 deep sleep 的启动内单调毫秒。Android 历史补查需建立 wall/elapsed 锚点、处理校时和 boot 边界、按事件 elapsed 排序；v0.0.4 Collector/Replay 不可直接接收任意乱序补写。
+- 模拟器临时 PIN 已清除、锁屏恢复原态、探针已卸载。真实设备/OEM 的权限 UX、长期后台连续性和长时间事件保留仍未验证；idle 和 system sleep 尚无等价证据。
+- `uv run --locked pytest`：242 passed、15 skipped；默认跳过私有 D-Bus 用例。`git diff --check` 通过。临时探针 `assembleDebug` 成功；未运行 Android 自动化测试或真实设备验收。
+- 下一步：在目标真实设备验证 Usage Access 授权/撤销、前后台和 Keyguard 事件延迟、后台长时间停止与恢复及重启后的缺口；再确定 Android 首版能力承诺、最低系统版本和数据呈现。结果明确前不定 schema 2。
+
 2026-12-05。以本地 v0.0.3 标签 1d2c333 为基线，HEAD、main 与本地 origin/main 指向同一提交。v0.0.3 的实机验收和 54 项 Python / 3 项 JS 基线见测试计划。开发前已有 AGENTS.md 的进度约定及未跟踪的 docs/DayTrace_CONTEXT_HANDOFF.md。此次工作未提交或打标签。
 
 ## 最终状态

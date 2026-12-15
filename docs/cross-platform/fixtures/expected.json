@@ -1,0 +1,143 @@
+{
+  "active-idle.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 400, "state": "ACTIVE", "app": "Editor", "title": "Synthetic document", "quality_flags": []},
+      {"start_elapsed_ms": 400, "end_elapsed_ms": 1000, "state": "IDLE", "app": null, "title": null, "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 1000, "classified": 1000, "active": 400, "idle": 600, "locked": 0, "suspended": 0, "unknown": 0},
+    "applications": [{"app": "Editor", "duration_ms": 400, "active_share": 1.0, "session_count": 1}],
+    "diagnostics": []
+  },
+  "locked-after-resume.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 400, "state": "SUSPENDED", "app": null, "title": null, "quality_flags": []},
+      {"start_elapsed_ms": 400, "end_elapsed_ms": 1000, "state": "LOCKED", "app": null, "title": null, "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 1000, "classified": 1000, "active": 0, "idle": 0, "locked": 600, "suspended": 400, "unknown": 0},
+    "applications": [],
+    "diagnostics": []
+  },
+  "window-ttl.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 90000, "state": "ACTIVE", "app": "Editor", "title": "Synthetic doc", "quality_flags": []},
+      {"start_elapsed_ms": 90000, "end_elapsed_ms": 90001, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 90001, "classified": 90000, "active": 90000, "idle": 0, "locked": 0, "suspended": 0, "unknown": 1},
+    "applications": [{"app": "Editor", "duration_ms": 90000, "active_share": 1.0, "session_count": 1}],
+    "diagnostics": []
+  },
+  "sequence-gap.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 600, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": ["data_gap"]},
+      {"start_elapsed_ms": 600, "end_elapsed_ms": 603, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": ["data_gap"]},
+      {"start_elapsed_ms": 603, "end_elapsed_ms": 1000, "state": "ACTIVE", "app": "Editor", "title": "Synthetic document", "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 1000, "classified": 397, "active": 397, "idle": 0, "locked": 0, "suspended": 0, "unknown": 603},
+    "applications": [{"app": "Editor", "duration_ms": 397, "active_share": 1.0, "session_count": 1}],
+    "diagnostics": ["sequence_gap"]
+  },
+  "wall-clock-anomaly.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 10, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": []},
+      {"start_elapsed_ms": 10, "end_elapsed_ms": 20, "state": "SUSPENDED", "app": null, "title": null, "quality_flags": ["wall_clock_anomaly"]}
+    ],
+    "statistics_ms": {"coverage": 20, "classified": 10, "active": 0, "idle": 0, "locked": 0, "suspended": 10, "unknown": 10},
+    "applications": [],
+    "diagnostics": ["wall_clock_anomaly"]
+  },
+  "legacy-only.jsonl": {
+    "runs": 0,
+    "normal_runs": 0,
+    "sessions": [],
+    "statistics_ms": {"coverage": 0, "classified": 0, "active": 0, "idle": 0, "locked": 0, "suspended": 0, "unknown": 0},
+    "applications": [],
+    "diagnostics": ["legacy_record"]
+  },
+  "same-millisecond-final.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 10, "state": "ACTIVE", "app": "Editor", "title": "First title", "quality_flags": []},
+      {"start_elapsed_ms": 10, "end_elapsed_ms": 20, "state": "ACTIVE", "app": "Editor", "title": "Final title", "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 20, "classified": 20, "active": 20, "idle": 0, "locked": 0, "suspended": 0, "unknown": 0},
+    "applications": [{"app": "Editor", "duration_ms": 20, "active_share": 1.0, "session_count": 2}],
+    "diagnostics": []
+  },
+  "multiple-runs.jsonl": {
+    "runs": 2,
+    "normal_runs": 2,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 20, "state": "ACTIVE", "app": "Z-app", "title": "Synthetic", "quality_flags": []},
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 20, "state": "ACTIVE", "app": "A-app", "title": "Synthetic", "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 40, "classified": 40, "active": 40, "idle": 0, "locked": 0, "suspended": 0, "unknown": 0},
+    "applications": [
+      {"app": "A-app", "duration_ms": 20, "active_share": 0.5, "session_count": 1},
+      {"app": "Z-app", "duration_ms": 20, "active_share": 0.5, "session_count": 1}
+    ],
+    "diagnostics": []
+  },
+  "unbounded-gap.jsonl": {
+    "runs": 1,
+    "normal_runs": 0,
+    "sessions": [
+      {"start_elapsed_ms": 30, "end_elapsed_ms": 45, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": ["data_gap", "missing_start"]}
+    ],
+    "statistics_ms": {"coverage": 15, "classified": 0, "active": 0, "idle": 0, "locked": 0, "suspended": 0, "unknown": 15},
+    "applications": [],
+    "diagnostics": ["incomplete_line", "missing_start", "open_run"],
+    "unbounded_gaps": [
+      {"after_ms": null, "before_ms": 30, "reasons": ["missing_start"]},
+      {"after_ms": 45, "before_ms": null, "reasons": ["incomplete_line"]}
+    ]
+  },
+  "zero-duration-run.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [],
+    "statistics_ms": {"coverage": 0, "classified": 0, "active": 0, "idle": 0, "locked": 0, "suspended": 0, "unknown": 0},
+    "applications": [],
+    "diagnostics": []
+  },
+  "android-foreground-idle-unknown.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 10000, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 10000, "classified": 0, "active": 0, "idle": 0, "locked": 0, "suspended": 0, "unknown": 10000},
+    "applications": [],
+    "diagnostics": []
+  },
+  "android-sleep-unknown.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 0, "end_elapsed_ms": 10000, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": []}
+    ],
+    "statistics_ms": {"coverage": 10000, "classified": 0, "active": 0, "idle": 0, "locked": 0, "suspended": 0, "unknown": 10000},
+    "applications": [],
+    "diagnostics": []
+  },
+  "android-backfill-rejected.jsonl": {
+    "runs": 1,
+    "normal_runs": 1,
+    "sessions": [
+      {"start_elapsed_ms": 1000, "end_elapsed_ms": 1200, "state": "UNKNOWN", "app": null, "title": null, "quality_flags": ["data_gap"]}
+    ],
+    "statistics_ms": {"coverage": 200, "classified": 0, "active": 0, "idle": 0, "locked": 0, "suspended": 0, "unknown": 200},
+    "applications": [],
+    "diagnostics": ["elapsed_regression"]
+  }
+}

@@ -1,0 +1,3 @@
+{"timestamp":"2026-01-04T00:00:00.000Z","event_type":"collector_started","app":"","title":"","schema_version":1,"run_id":"44444444-4444-4444-8444-444444444444","sequence":1,"observed_at":"2026-01-04T00:00:00.000Z","elapsed_ms":0,"source":"collector"}
+{"timestamp":"2026-01-04T00:00:02.000Z","event_type":"system_suspended","app":"","title":"","schema_version":1,"run_id":"44444444-4444-4444-8444-444444444444","sequence":2,"observed_at":"2026-01-04T00:00:02.000Z","elapsed_ms":10,"source":"sleep"}
+{"timestamp":"2026-01-04T00:00:02.010Z","event_type":"collector_stopped","app":"","title":"","schema_version":1,"run_id":"44444444-4444-4444-8444-444444444444","sequence":3,"observed_at":"2026-01-04T00:00:02.010Z","elapsed_ms":20,"source":"collector"}

@@ -8,6 +8,12 @@ __pycache__/
 # Local activity files and their backups
 *.jsonl
 *.jsonl.*
+!docs/cross-platform/fixtures/*.jsonl
+
+# Android local build output and machine-specific SDK path
+/android/.gradle/
+/android/local.properties
+/android/**/build/
 
 # Temporary files from local tests
 /tmp/
