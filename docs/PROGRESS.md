@@ -1,5 +1,23 @@
 # 开发进度 · v0.0.4 最终验收通过
 
+## Android 后台采集服务 · 2026-12-16
+
+- 新增 `CollectionService` 前台服务，支持后台定时采集 UsageEvents。
+- 新增 `BootReceiver` 实现设备重启后自动启动服务。
+- 主界面增加服务控制按钮："Start/Stop background collection"。
+- 服务运行时在通知栏显示持续通知，符合 Android 前台服务要求。
+- 新增权限：FOREGROUND_SERVICE、FOGROUND_SERVICE_SPECIAL_USE、RECEIVE_BOOT_COMPLETED、POST_NOTIFICATIONS。
+- 在 Android 14 真机验证通过：服务启动、定时采集、通知显示、停止服务均正常工作。
+- 更新 `android/README.md` 说明后台服务功能。
+
+## Android 实机验证 · 2026-12-16
+
+- 在 Android 14 真机验证 Usage Access 授权、事件查询、去重和清除功能。
+- 验证时间显示带 UTC offset 正常工作。
+- 验证同步检查点 UI 展示正确。
+- 验证 Activity resumed 信号概览显示正常。
+- 确认原型在真实设备上功能完整，符合模拟器验证预期。
+
 ## Android 本地观察概览 · 2026-12-15
 
 - 在原始 UsageEvents 原型界面增加 Activity resumed signal 概览：按最近显示的最多 200 条事件计数，列出前五个 package；并明确标注为事件次数，不是使用时长或 DayTrace `ACTIVE` 时间。无 signal 时显示空样本提示。

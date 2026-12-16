@@ -5,7 +5,9 @@
 ## 当前行为
 
 - 显示 Usage Access 状态，提供系统设置入口，并在 Activity 返回前台时重新检查授权。
-- 仅由用户点击“Save last 24 hours locally”触发查询；没有后台服务、定时采集或启动补查。
+- 支持两种采集模式：
+  - **手动同步**：点击"Save last 24 hours locally"查询最近 24 小时事件。
+  - **后台服务**：点击"Start background collection"启动前台服务，每分钟自动采集事件。服务在通知栏显示持续通知，支持开机自启动。
 - 查询区间为点击时刻前 24 小时。系统结果可能延迟、缺失或为空；空结果、无权限、空流和读取错误分别记录，不解释成“没有活动”。
 - 支持白名单事件：Activity resumed/paused/stopped、Keyguard shown/hidden、screen interactive/non-interactive、device startup/shutdown、user interaction。未知类型跳过。
 - 数据写在 `filesDir/android-usage-events.jsonl`，使用 `AtomicFile` 完整替换以避免半写文件；每次同步先记检查点，再写新事件。SHA-256 ID 使用事件时间、类型、package、class 与本次查询中相同签名的出现序号构造；class 仅参与哈希、不落盘。它是启发式去重，不保证系统重排/漏事件情况下 exactly-once。
