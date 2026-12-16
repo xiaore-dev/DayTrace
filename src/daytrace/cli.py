@@ -9,6 +9,7 @@ from daytrace.processor import replay_file
 from daytrace.sessions import SessionResult, build_sessions
 from daytrace.state import Activity
 from daytrace.statistics import ActivitySummary, summarize_sessions
+from daytrace.migrate import migrate_jsonl_to_sqlite
 from datetime import datetime, timedelta, timezone
 
 
@@ -220,11 +221,32 @@ def _timeline(args: list[str]) -> int:
     return 0
 
 
+def _export(args: list[str]) -> int:
+    parser = _ReplayParser(prog="daytrace export", allow_abbrev=False,
+                           description="Export JSONL events to SQLite database.")
+    parser.add_argument("--input", type=Path, required=True, metavar="FILE", help="JSONL input file")
+    parser.add_argument("--output", type=Path, required=True, metavar="DB", help="SQLite output file")
+    options = parser.parse_args(args)
+
+    try:
+        count = migrate_jsonl_to_sqlite(options.input, options.output)
+        print(f"Exported {count} events to {options.output}")
+        return 0
+    except OSError:
+        print("DayTrace export I/O error.", file=sys.stderr)
+        return 1
+    except Exception:
+        print("DayTrace could not export events.", file=sys.stderr)
+        return 1
+
+
 def main() -> int:
     if sys.argv[1:2] == ["replay"]:
         return _replay(sys.argv[2:])
     if sys.argv[1:2] == ["timeline"]:
         return _timeline(sys.argv[2:])
+    if sys.argv[1:2] == ["export"]:
+        return _export(sys.argv[2:])
     from daytrace.service import main as collect
 
     return collect()
