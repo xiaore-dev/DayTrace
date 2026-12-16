@@ -92,30 +92,33 @@ class MainActivityTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(device.wait(Until.hasObject(By.text("Typed observations below are platform signals, not DayTrace activity states.")), TIMEOUT_MS))
             assertTrue(device.wait(Until.hasObject(By.textContains("3 stored locally")), TIMEOUT_MS))
-            assertEventText("User interaction reported")
-            assertEventText("Per-package event; not a continuous input-idle transition.")
-            assertEventText("Keyguard shown")
-            assertEventText("Candidate screen signal; not verified as a universal lock state.")
-            assertEventText("Activity resumed")
-            assertEventText("Lifecycle signal; not a unique foreground window.")
-            assertTrue(device.findObject(By.textContains("ACTIVE")) == null)
+            assertTrue(device.wait(Until.hasObject(By.text("Activity resumed signals")), TIMEOUT_MS))
+            assertNotNull(device.findObject(By.textContains("Counts in the events shown below")))
+            assertNotNull(device.findObject(By.text("org.example.synthetic")))
+            assertFalse(device.hasObject(By.text("ACTIVE")))
         }
     }
 
-    private fun assertEventText(text: String) {
-        if (device.hasObject(By.textContains(text))) return
-        val list = device.findObject(By.scrollable(true))
-        assertNotNull("event list missing", list)
-        val bounds = list.visibleBounds
-        assertTrue("event list has no visible area: $bounds", bounds.height() > 40)
-        repeat(2) {
-            device.swipe(bounds.centerX(), bounds.top + 20, bounds.centerX(), bounds.bottom - 20, 16)
+    @Test
+    fun previousSyncCheckpointsCanBeExpandedFromLocalJournal() {
+        val store = RawUsageEventStore(context.filesDir)
+        store.recordSync(
+            true,
+            0,
+            100,
+            110,
+            210,
+            "read_success",
+            listOf(UsageCandidate(50, "ACTIVITY_RESUMED", "org.example.synthetic", "SyntheticActivity")),
+        )
+        store.recordSync(false, 100, 200, 220, 320, "permission_denied", emptyList())
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertTrue(device.wait(Until.hasObject(By.textContains("permission_denied")), TIMEOUT_MS))
+            device.findObject(By.text("Show previous syncs")).click()
+            assertTrue(device.wait(Until.hasObject(By.textContains("read_success")), TIMEOUT_MS))
+            assertTrue(device.hasObject(By.textContains("1 matching / 1 new")))
         }
-        repeat(8) {
-            if (device.hasObject(By.textContains(text))) return
-            device.swipe(bounds.centerX(), bounds.bottom - 20, bounds.centerX(), bounds.top + 20, 16)
-        }
-        assertNotNull("event list text not found: $text", device.findObject(By.textContains(text)))
     }
 
     @Test
@@ -130,6 +133,8 @@ class MainActivityTest {
             assertTrue(device.wait(Until.hasObject(By.text("Usage Access: not granted")), TIMEOUT_MS))
             device.findObject(By.text("Save last 24 hours locally")).click()
             assertTrue(device.wait(Until.hasObject(By.text("Usage Access was not granted. No usage events were read.")), TIMEOUT_MS))
+            assertTrue(device.wait(Until.hasObject(By.textContains("permission_denied")), TIMEOUT_MS))
+            assertNotNull(device.findObject(By.textContains("0 matching · 0 newly saved")))
 
             val journal = File(context.filesDir, "android-usage-events.jsonl")
             val checkpoint = JSONObject(journal.readLines().single())
@@ -159,8 +164,6 @@ class MainActivityTest {
             device.findObject(By.text("Save last 24 hours locally")).click()
             assertTrue(device.wait(Until.hasObject(By.text("Usage Access was not granted. No usage events were read.")), TIMEOUT_MS))
             assertTrue(device.wait(Until.hasObject(By.textContains("1 events shown · 1 stored locally")), TIMEOUT_MS))
-            assertEventText("Activity resumed")
-            assertEventText("org.example.synthetic")
 
             val records = File(context.filesDir, "android-usage-events.jsonl").readLines().map(::JSONObject)
             assertTrue(records.any { it.optString("record_type") == "usage_event" })

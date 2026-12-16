@@ -15,9 +15,9 @@
 
 ### `sync_checkpoint`
 
-字段：`sync_id`、`permission_granted`、`query_start_epoch_ms`、`query_end_epoch_ms`、`observed_at_epoch_ms`、`observed_elapsed_ms`、`query_status`、`returned_event_count`、`newly_stored_event_count`。
+字段：`sync_id`、`permission_granted`、`query_start_epoch_ms`、`query_end_epoch_ms`、`observed_at_epoch_ms`、`observed_elapsed_ms`、`query_status`、`returned_event_count`、`newly_stored_event_count`。其中 `returned_event_count` 是本原型在查询结果中过滤出已知 event type 且 package name 非空后的候选事件数，尚未去重；它不是 Android API 原始 `UsageEvents` stream 的总记录数。`newly_stored_event_count` 是去重后新增持久化的事件数。
 
-`query_status` 仅允许：`read_success`、`empty_result`、`null_stream`、`permission_denied`、`read_failed`。空结果和空流与无权限分开，不表示时间段内没有活动。观察时刻是完成查询后记录时刻；elapsed 是本次设备启动内的 Android `elapsedRealtime` 读数，不能跨 boot 比较。
+`query_status` 仅允许：`read_success`、`empty_result`、`null_stream`、`permission_denied`、`read_failed`。`empty_result` 表示过滤后没有候选事件；若系统只返回白名单之外的类型，也会得到该状态。空结果和空流与无权限分开，不表示时间段内没有活动。观察时刻是完成查询后记录时刻；elapsed 是本次设备启动内的 Android `elapsedRealtime` 读数，不能跨 boot 比较。
 
 ### `usage_event`
 

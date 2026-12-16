@@ -100,3 +100,16 @@ internal object UsageObservationNormalizer {
         }
     }
 }
+
+internal data class PackageResumeCount(val packageName: String, val count: Int)
+
+/** Counts observed lifecycle markers only; it does not estimate foreground duration. */
+internal object UsageObservationSummary {
+    fun resumedByPackage(rows: List<StoredUsageRow>): List<PackageResumeCount> = rows
+        .asSequence()
+        .filter { it.eventType == "ACTIVITY_RESUMED" && it.packageName.isNotBlank() }
+        .groupingBy { it.packageName }
+        .eachCount()
+        .map { (packageName, count) -> PackageResumeCount(packageName, count) }
+        .sortedWith(compareByDescending<PackageResumeCount> { it.count }.thenBy { it.packageName })
+}

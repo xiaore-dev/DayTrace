@@ -33,9 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +45,9 @@ class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("Usage Access has not been checked.")
     private var rows by mutableStateOf<List<StoredUsageRow>>(emptyList())
     private var storedEventCount by mutableStateOf(0)
+    private var lastSync by mutableStateOf<StoredSyncSummary?>(null)
+    private var recentSyncs by mutableStateOf<List<StoredSyncSummary>>(emptyList())
+    private var showSyncHistory by mutableStateOf(false)
     private var syncing by mutableStateOf(false)
     private var confirmClear by mutableStateOf(false)
 
@@ -58,57 +58,113 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(
+                    val observations = remember(rows) { UsageObservationNormalizer.normalize(rows) }
+                    val resumeCounts = remember(rows) { UsageObservationSummary.resumedByPackage(rows) }
+                    LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("DayTrace Android", style = MaterialTheme.typography.headlineSmall)
-                        Text("Raw Android observations stay in app-private local storage.")
-                        Text("This journal is not schema 1 and does not classify activity.")
-                        Text("Typed observations below are platform signals, not DayTrace activity states.")
-                        Text(if (hasUsageAccess) "Usage Access: granted" else "Usage Access: not granted")
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Open Usage Access settings")
-                            }
-                            Button(
-                                onClick = ::syncRecentEvents,
-                                enabled = !syncing,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(if (syncing) "Syncing…" else "Save last 24 hours locally")
-                            }
-                            Button(
-                                onClick = { confirmClear = true },
-                                enabled = storedEventCount > 0 && !syncing,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Clear local data")
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("DayTrace Android", style = MaterialTheme.typography.headlineSmall)
+                                Text("Raw Android observations stay in app-private local storage.")
+                                Text("This journal is not schema 1 and does not classify activity.")
+                                Text("Typed observations below are platform signals, not DayTrace activity states.")
+                                Text(if (hasUsageAccess) "Usage Access: granted" else "Usage Access: not granted")
                             }
                         }
-                        Text(status, style = MaterialTheme.typography.bodyMedium)
-                        Text("${rows.size} events shown · $storedEventCount stored locally")
-                        val observations = remember(rows) { UsageObservationNormalizer.normalize(rows) }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(observations.asReversed()) { observation ->
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(10.dp)) {
-                                        Text("${formatTime(observation.eventTimeEpochMs)} · ${observation.displayLabel}")
-                                        Text(observation.originalType, style = MaterialTheme.typography.bodySmall)
-                                        Text(observation.limitation, style = MaterialTheme.typography.bodySmall)
-                                        when (observation) {
-                                            is NormalizedUsageObservation.ActivityTransition -> Text(
-                                                observation.packageName,
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                            is NormalizedUsageObservation.UserInteraction -> Text(
-                                                observation.packageName,
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                            else -> Unit
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Open Usage Access settings")
+                                }
+                                Button(
+                                    onClick = ::syncRecentEvents,
+                                    enabled = !syncing,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(if (syncing) "Syncing…" else "Save last 24 hours locally")
+                                }
+                                Button(
+                                    onClick = { confirmClear = true },
+                                    enabled = storedEventCount > 0 && !syncing,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Clear local data")
+                                }
+                            }
+                        }
+                        item { Text(status, style = MaterialTheme.typography.bodyMedium) }
+                        item {
+                            val sync = lastSync
+                            if (sync == null) {
+                                Text("No local sync checkpoint yet.")
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Last local query: ${formatTime(sync.queryStartMs)} – ${formatTime(sync.queryEndMs)}")
+                                    Text("Observed at ${formatTime(sync.observedAtMs)} · ${sync.queryStatus}")
+                                    Text(
+                                        "Usage Access ${if (sync.permissionGranted) "granted" else "not granted"} · " +
+                                            "${sync.returnedEvents} matching · ${sync.newlyStoredEvents} newly saved",
+                                    )
+                                    if (recentSyncs.size > 1) {
+                                        TextButton(onClick = { showSyncHistory = !showSyncHistory }) {
+                                            Text(if (showSyncHistory) "Hide previous syncs" else "Show previous syncs")
                                         }
+                                        if (showSyncHistory) {
+                                            recentSyncs.drop(1).forEach { previous ->
+                                                Text(
+                                                    "${formatTime(previous.observedAtMs)} · ${previous.queryStatus} · " +
+                                                        "${previous.returnedEvents} matching / " +
+                                                        "${previous.newlyStoredEvents} new",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        item { Text("${rows.size} events shown · $storedEventCount stored locally") }
+                        item {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Activity resumed signals", style = MaterialTheme.typography.titleMedium)
+                                    Text("Counts in the events shown below; these are not usage durations or ACTIVE time.")
+                                    if (resumeCounts.isEmpty()) {
+                                        Text("No Activity resumed signals in this sample.")
+                                    } else {
+                                        resumeCounts.take(5).forEach { item ->
+                                            Row(modifier = Modifier.fillMaxWidth()) {
+                                                Text(item.packageName, modifier = Modifier.weight(1f))
+                                                Text(item.count.toString())
+                                            }
+                                        }
+                                        if (resumeCounts.size > 5) {
+                                            Text("${resumeCounts.size - 5} more packages")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        items(observations.asReversed()) { observation ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text("${formatTime(observation.eventTimeEpochMs)} · ${observation.displayLabel}")
+                                    Text(observation.originalType, style = MaterialTheme.typography.bodySmall)
+                                    Text(observation.limitation, style = MaterialTheme.typography.bodySmall)
+                                    when (observation) {
+                                        is NormalizedUsageObservation.ActivityTransition -> Text(
+                                            observation.packageName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        is NormalizedUsageObservation.UserInteraction -> Text(
+                                            observation.packageName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        else -> Unit
                                     }
                                 }
                             }
@@ -154,6 +210,8 @@ class MainActivity : ComponentActivity() {
                 val snapshot = withContext(Dispatchers.IO) { eventStore.snapshot(MAX_VISIBLE_ROWS) }
                 rows = snapshot.recentRows
                 storedEventCount = snapshot.totalEventCount
+                lastSync = snapshot.lastSync
+                recentSyncs = snapshot.recentSyncs
             } catch (_: Exception) {
                 status = "The local event journal could not be read. No new events were written."
             }
@@ -185,13 +243,15 @@ class MainActivity : ComponentActivity() {
                 }
                 rows = snapshot.recentRows
                 storedEventCount = snapshot.totalEventCount
+                lastSync = snapshot.lastSync
+                recentSyncs = snapshot.recentSyncs
                 refreshPermission()
                 status = when (outcome.queryStatus) {
                     "permission_denied" -> "Usage Access was not granted. No usage events were read."
                     "null_stream" -> "The system returned no event stream. This does not mean there was no activity."
                     "empty_result" -> "The authorized query returned no matching events in this range."
                     "read_failed" -> "The system event query failed. No activity conclusion can be drawn."
-                    else -> "Sync ${outcome.syncId.take(8)} saved ${outcome.newlyStoredEvents} new of ${outcome.returnedEvents} returned events."
+                    else -> "Sync ${outcome.syncId.take(8)} saved ${outcome.newlyStoredEvents} new of ${outcome.returnedEvents} matching events."
                 }
             } catch (_: Exception) {
                 status = "Sync failed. The local journal was left unchanged where the storage operation allowed."
@@ -209,6 +269,9 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) { eventStore.clear() }
                 rows = emptyList()
                 storedEventCount = 0
+                lastSync = null
+                recentSyncs = emptyList()
+                showSyncHistory = false
                 status = "Local event data was cleared."
             } catch (_: Exception) {
                 status = "The local event journal could not be cleared."
@@ -244,8 +307,7 @@ class MainActivity : ComponentActivity() {
         return QueryBatch(if (result.isEmpty()) "empty_result" else "read_success", result)
     }
 
-    private fun formatTime(timeMs: Long): String =
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date(timeMs))
+    private fun formatTime(timeMs: Long): String = LocalTimestampFormatter.format(timeMs)
 
     private fun eventTypeName(type: Int): String? = when (type) {
         UsageEvents.Event.ACTIVITY_RESUMED -> "ACTIVITY_RESUMED"

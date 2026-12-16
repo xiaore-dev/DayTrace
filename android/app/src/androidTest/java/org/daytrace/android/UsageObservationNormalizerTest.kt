@@ -57,4 +57,23 @@ class UsageObservationNormalizerTest {
         assertTrue(normalized.none { it is NormalizedUsageObservation.DisplayInteractivity })
         assertTrue(normalized.none { it.dayTraceDisposition == DayTraceDisposition.CANDIDATE_SCREEN_SIGNAL && it !is NormalizedUsageObservation.KeyguardTransition })
     }
+
+    @Test
+    fun resumeSummaryCountsOnlyLifecycleSignalsAndUsesStableRanking() {
+        val counts = UsageObservationSummary.resumedByPackage(
+            listOf(
+                StoredUsageRow(100, "ACTIVITY_RESUMED", "org.example.b"),
+                StoredUsageRow(101, "ACTIVITY_PAUSED", "org.example.a"),
+                StoredUsageRow(102, "ACTIVITY_RESUMED", "org.example.a"),
+                StoredUsageRow(103, "ACTIVITY_RESUMED", "org.example.a"),
+                StoredUsageRow(104, "USER_INTERACTION", "org.example.c"),
+                StoredUsageRow(105, "ACTIVITY_RESUMED", ""),
+            ),
+        )
+
+        assertEquals(
+            listOf(PackageResumeCount("org.example.a", 2), PackageResumeCount("org.example.b", 1)),
+            counts,
+        )
+    }
 }

@@ -154,6 +154,37 @@ class RawUsageEventStoreTest {
         assertEquals(1, snapshot.recentRows.size)
         assertEquals(60, snapshot.recentRows.single().eventTimeMs)
         assertEquals("ACTIVITY_PAUSED", snapshot.recentRows.single().eventType)
+        assertEquals(
+            StoredSyncSummary(0, 100, 110, "read_success", true, 2, 2),
+            snapshot.lastSync,
+        )
+    }
+
+    @Test
+    fun snapshotRestoresCheckpointEvenWhenQueryReturnsNoEvents() {
+        store.recordSync(false, 0, 100, 110, 210, "permission_denied", emptyList())
+
+        val snapshot = store.snapshot(maxRows = 10)
+
+        assertEquals(0, snapshot.totalEventCount)
+        assertEquals(
+            StoredSyncSummary(0, 100, 110, "permission_denied", false, 0, 0),
+            snapshot.lastSync,
+        )
+    }
+
+    @Test
+    fun snapshotRestoresRecentCheckpointsNewestFirstWithoutDroppingStoredHistory() {
+        store.recordSync(true, 0, 100, 110, 210, "read_success", listOf(candidate(50)))
+        store.recordSync(false, 100, 200, 220, 320, "permission_denied", emptyList())
+
+        val snapshot = store.snapshot(maxRows = 10)
+
+        assertEquals(2, snapshot.recentSyncs.size)
+        assertEquals("permission_denied", snapshot.recentSyncs.first().queryStatus)
+        assertEquals("read_success", snapshot.recentSyncs.last().queryStatus)
+        assertEquals(snapshot.recentSyncs.first(), snapshot.lastSync)
+        assertEquals(2, journal.readLines().map(::JSONObject).count { it.getString("record_type") == "sync_checkpoint" })
     }
 
     @Test

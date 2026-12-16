@@ -35,6 +35,18 @@ internal data class SyncOutcome(
 internal data class StoredUsageSnapshot(
     val totalEventCount: Int,
     val recentRows: List<StoredUsageRow>,
+    val lastSync: StoredSyncSummary?,
+    val recentSyncs: List<StoredSyncSummary>,
+)
+
+internal data class StoredSyncSummary(
+    val queryStartMs: Long,
+    val queryEndMs: Long,
+    val observedAtMs: Long,
+    val queryStatus: String,
+    val permissionGranted: Boolean,
+    val returnedEvents: Int,
+    val newlyStoredEvents: Int,
 )
 
 /** App-private raw event journal. This is not the cross-platform schema 1 contract. */
@@ -121,7 +133,8 @@ internal class RawUsageEventStore(
     @Throws(IOException::class)
     fun snapshot(maxRows: Int): StoredUsageSnapshot {
         require(maxRows >= 0)
-        val events = readRecords().filter { it.getString("record_type") == "usage_event" }
+        val records = readRecords()
+        val events = records.filter { it.getString("record_type") == "usage_event" }
         val recentRows = events.takeLast(maxRows).map { record ->
             StoredUsageRow(
                 eventTimeMs = record.getLong("event_time_epoch_ms"),
@@ -129,7 +142,23 @@ internal class RawUsageEventStore(
                 packageName = record.getString("package_name"),
             )
         }
-        return StoredUsageSnapshot(events.size, recentRows)
+        val recentSyncs = records
+            .filter { it.getString("record_type") == "sync_checkpoint" }
+            .takeLast(MAX_VISIBLE_SYNCS)
+            .map { checkpoint ->
+                StoredSyncSummary(
+                    queryStartMs = checkpoint.getLong("query_start_epoch_ms"),
+                    queryEndMs = checkpoint.getLong("query_end_epoch_ms"),
+                    observedAtMs = checkpoint.getLong("observed_at_epoch_ms"),
+                    queryStatus = checkpoint.getString("query_status"),
+                    permissionGranted = checkpoint.getBoolean("permission_granted"),
+                    returnedEvents = checkpoint.getInt("returned_event_count"),
+                    newlyStoredEvents = checkpoint.getInt("newly_stored_event_count"),
+                )
+            }
+            .toList()
+            .asReversed()
+        return StoredUsageSnapshot(events.size, recentRows, recentSyncs.firstOrNull(), recentSyncs)
     }
 
     @Synchronized
@@ -296,6 +325,7 @@ internal class RawUsageEventStore(
         const val FILE_NAME = "android-usage-events.jsonl"
         const val RECORD_FORMAT = "daytrace.android.usage-event"
         const val RECORD_VERSION = 1
+        const val MAX_VISIBLE_SYNCS = 10
         val QUERY_STATUSES = setOf("read_success", "empty_result", "null_stream", "permission_denied", "read_failed")
         val EVENT_TYPES = setOf(
             "ACTIVITY_RESUMED", "ACTIVITY_PAUSED", "ACTIVITY_STOPPED",

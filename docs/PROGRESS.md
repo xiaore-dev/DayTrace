@@ -1,5 +1,25 @@
 # 开发进度 · v0.0.4 最终验收通过
 
+## Android 本地观察概览 · 2026-12-15
+
+- 在原始 UsageEvents 原型界面增加 Activity resumed signal 概览：按最近显示的最多 200 条事件计数，列出前五个 package；并明确标注为事件次数，不是使用时长或 DayTrace `ACTIVE` 时间。无 signal 时显示空样本提示。
+- 将主界面调整为单一纵向 LazyColumn，确保权限说明、同步/清除操作、概览卡片和事件列表在长内容/小屏下可滚动访问。
+- `UsageObservationSummary` 只计 `ACTIVITY_RESUMED` 且 package 非空的行；按次数降序、package 名升序稳定排序。未推导时长、互斥应用归属或统一状态。
+- 新增合成回归验证过滤、计数和稳定排序；更新 UI instrumentation 断言概览及示例包名。主页面改为单一纵向滚动列表，小屏/大字体下各部分可滚动访问。
+- 日志快照现在恢复最近一个同步检查点；界面呈现查询区间、观测时间、查询状态、查询时权限快照、白名单过滤后的候选事件数和实际新增数。无同步记录时显示明确空态；清除日志后检查点一起消失。
+- 可展开查看最新 10 个同步检查点；视图仅限制列表长度，不删除更早的本地日志记录。最近同步仍单独置顶展示。
+- 查询和事件的界面时间使用设备本地时区并显式显示 UTC offset；底层 epoch 时间和 JSONL schema 不变。新增 UTC 与 GMT+08:00 格式单元测试。
+- JDK 25、Gradle 9.6、本地 API 37 SDK 构建 `:app:assembleDebug` 成功；Android JVM 测试 12 passed，API 34 Pixel 6 模拟器 instrumentation 38 passed、0 failed。测试使用合成行，未查询模拟器实际 UsageStats。
+- 测试 runner 在结束时卸载了目标 APK，并将 Usage Access AppOp 恢复默认。跨设备/OEM、真实权限/采集验证未因此新增。debug APK 可重新安装用于展示。
+- 本次只改 Android UI/本地快照与相关测试，不动 Linux 业务/schema 1/tag。尚待决策仍见跨平台规范：是否独立提供前台时间指标、历史回补契约、Android minSdk、多窗口归属及日志保留策略。
+
+## Android 检查点计数口径 · 2026-12-15
+
+- 核对发现 checkpoint `returned_event_count` 来自过滤后的 `UsageCandidate` 列表，只包含已知 event type 且 package 非空的候选事件，不等同 Android UsageEvents API 原始 stream 记录总数；`empty_result` 也指过滤后无候选记录。
+- 保持 `record_version=1` 字段不变，以免破坏本地日志兼容；UI 与文档改称 “matching events/candidates”，并说明该计数为去重前数量，新增数为去重后实际写入数量。
+- API 34 instrumentation 验证无权限 checkpoint 展示为 0 matching / 0 newly saved；当前 suite 36 passed。实际 `UsageStats` 原始 stream 中未知类型总数仍未采集统计。
+- 另加可展开的最近 10 次 sync checkpoint 列表，不改日志记录和保留策略；合成 UI 用例验证新旧查询结果均可见。完整 API 34 instrumentation suite 增至 38 passed。
+
 ## Android 本地事件原型 · 2026-12-15
 
 在跨平台审计基础上新增 `android/` Kotlin + Jetpack Compose 子项目，并从内存展示推进到用户主动同步及 app-private JSONL 持久化。当前仍是能力原型：不写 DayTrace schema 1、不推导统一状态、不运行后台服务。子项目实现和限制见 [`android/README.md`](../android/README.md)。
@@ -10,7 +30,7 @@
 - Android instrumentation 现有 34 个用例并在 API 34 模拟器全部通过（34 passed、0 failed）：10 项覆盖原始日志仓储边界，7 项 parser，9 项 Replay/Session/Statistics 及异常边界，2 项原始 UsageEvents typed normalizer，6 项 UiAutomator UI/权限/typed signal 展示边界。测试仅修改应用 AppOp 并在结束时恢复默认。`connectedDebugAndroidTest` 构建并运行成功。
 - 纯 Kotlin 核心现有四维状态模型/分类器、schema 1 与 legacy parser、Replay、Session、Statistics。Replay 对照 v0.0.4 的 run/sequence/elapsed/gap/UNKNOWN/TTL/wall-clock 规则；Session 用半开整数毫秒区间及 gap/观察边界；Statistics 对 run 独立求和并守恒 ACTIVE 应用时长。4 个 JVM 分类器测试通过。
 - 新增 `WallElapsedClockBridge` 纯 Kotlin 双锚点映射原型，要求相同且非空的调用方 boot epoch ID、事件时间落在锚点内、并由调用方显式给出漂移上限；时间外不外推，跨 boot、回拨、elapsed 不递增、漂移超限均拒绝。6 个 JVM 测试通过。算法未接入采集器；当前每次 24 小时查询只保存完成时的一个锚点，不能用它映射此前历史事件；线性插值、boot identity 获取方式及漂移策略仍待实机验证。
-- 主界面现在调用 `UsageObservationNormalizer` 展示 Activity、Keyguard、屏幕交互、设备 marker 和用户交互 typed facts，并显示每类信号的解释限制；明确注明不是 DayTrace Activity state。UiAutomator 合成日志验证事件文本可见且没有 `ACTIVE` 标签。
+- 主界面现在调用 `UsageObservationNormalizer` 展示 Activity、Keyguard、屏幕交互、设备 marker 和用户交互 typed facts，并显示每类信号的解释限制；明确注明不是 DayTrace Activity state。Normalizer 合成测试验证 typed facts 与适配边界，UI 测试验证本地 resumed 事件概览及非 `ACTIVE` 文案。
 - 同步成功、权限拒绝和空结果后，主界面统一从 app-private journal snapshot 恢复最近事件，避免把“本次查询返回数”误当成本地存量并清空旧数据显示。新增 UI 回归验证拒绝同步后旧事件仍可见。
 - 在 Android 14/API 34 模拟器用最新 debug APK 实际授权并查询最近 24 小时：UsageStats 返回并保存 339 条白名单事件，界面展示最近 200 条 typed observations，确认真实 Activity 生命周期信号按候选事实显示而未标成 ACTIVE。随后测试清理阶段清空了 app-private 日志并卸载应用；Usage Access 恢复默认。该短时模拟器观察不代表真实设备或 OEM 的完整性。
 - API 34 instrumentation 直接载入 `docs/cross-platform/fixtures/*.jsonl` 和 `expected.json`，13 组均核对 run 数、正常停止数、诊断码、所有 session 边界/分类/app/title/质量标志、五类统计及 app 时长/排序，全部一致。该规则核心暂未接入原始 Android UsageEvents；Android idle/sleep 仍未观测、没有补造状态。
