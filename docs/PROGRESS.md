@@ -134,3 +134,35 @@ Stage A–D 已完成工程实现并通过用户验收，等待人工 Git 提交
 - 默认报告包含概览、五类状态、ACTIVE 应用汇总和质量诊断。区间按 run 分组，显式选择标题显示时才输出经转义的 ACTIVE 标题。接口决策见[ADR 0007](adr/0007-offline-cli.md)。
 - 已更新 README、ROADMAP、PRD、TECH_STACK 和 TEST_PLAN。锁定同步通过；CLI 专项 25 passed；默认 242 passed、15 skipped；私有总线全量 257 passed；JS 4 项通过，git diff --check 通过。命令行通过临时合成 JSONL 验证，未读取个人活动文件。
 - 用户已完成[最终验收](TEST_PLAN.md)，包括新入口下的实际桌面采集。实时追加的一致性、长文件资源上限、静默丢失和异常退出确切时刻仍有限制。
+
+## Android 功能补齐 · 2026-12-16
+
+### 新增功能
+
+- **设置界面**：右上角设置按钮，可配置 AI 服务地址、模型名称、采集间隔
+- **数据导出**：通过系统分享功能导出 JSONL 数据
+- **数据清除**：一键清除本地数据
+
+### 改进
+
+- **AI 日报**：使用可配置的 Ollama 地址，支持真机和模拟器
+  - 真机默认配置：`http://10.0.2.2:11434`（模拟器访问主机）
+  - 用户可在设置中自定义地址
+- **统计计算**：通过 ACTIVITY_RESUMED/PAUSED 配对计算更准确的时长
+  - 应用时长显示实际使用时间而非事件计数
+  - 支持空闲时间、锁屏时间统计
+- **UI 改进**：
+  - 添加设置按钮
+  - 改进按钮布局（AI日报/导出并排）
+  - 应用详情显示时长而非事件数
+  - 添加 INTERNET 权限支持 AI 服务
+
+### 新增文件
+
+- `SettingsManager.kt`：设置管理
+- `res/xml/file_paths.xml`：FileProvider 配置
+
+### 测试
+
+- Linux pytest：252 passed, 15 skipped
+- Android 构建：成功

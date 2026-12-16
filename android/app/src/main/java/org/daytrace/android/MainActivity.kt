@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -16,20 +17,24 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.daytrace.android.TimelineCalculator
-import org.daytrace.android.TimelineChart
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val eventStore by lazy { RawUsageEventStore(filesDir) }
@@ -37,6 +42,9 @@ class MainActivity : ComponentActivity() {
     private var rows by mutableStateOf<List<StoredUsageRow>>(emptyList())
     private var serviceRunning by mutableStateOf(false)
     private var syncing by mutableStateOf(false)
+    private var generatingReport by mutableStateOf(false)
+    private var dailyReport by mutableStateOf<DailyReport?>(null)
+    private var showSettings by mutableStateOf(false)
 
     companion object {
         fun hasUsageAccess(context: Context): Boolean {
@@ -85,7 +93,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    MainScreen()
+                    if (showSettings) {
+                        SettingsScreen(onBack = { showSettings = false })
+                    } else {
+                        MainScreen()
+                    }
                 }
             }
         }
@@ -100,14 +112,29 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun MainScreen() {
         val stats = remember(rows) { ActivityStatsCalculator.calculate(rows) }
+        val timeline = remember(rows) { TimelineCalculator.calculateSegments(rows) }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Text("DayTrace", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("记录你的数字生活", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("DayTrace", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text("记录你的数字生活", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "设置"
+                        )
+                    }
+                }
             }
 
             item {
@@ -139,17 +166,56 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text(if (serviceRunning) "停止后台采集" else "开启后台采集")
                     }
+                    
+                    if (stats.totalEvents > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = ::generateReport,
+                                enabled = !generatingReport,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                            ) {
+                                Text(if (generatingReport) "生成中..." else "AI日报")
+                            }
+                            Button(
+                                onClick = ::exportData,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                            ) {
+                                Text("导出")
+                            }
+                        }
+                        Button(
+                            onClick = ::clearData,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                        ) {
+                            Text("清除数据", color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
                 }
             }
 
             item {
                 if (stats.totalEvents > 0) {
                     StatsCard(stats = stats)
-                    
-                    // 时间线
-                    val timeline = remember(rows) { TimelineCalculator.calculateSegments(rows) }
                     if (timeline.isNotEmpty()) {
                         TimelineChart(segments = timeline)
+                    }
+                    val report = dailyReport
+                    if (report != null) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("AI 日报", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(report.summary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                     }
                 } else {
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -165,6 +231,108 @@ class MainActivity : ComponentActivity() {
                     Text("应用使用详情", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 items(stats.topApps.take(10)) { app -> AppUsageItem(app = app) }
+            }
+        }
+    }
+
+    @Composable
+    private fun SettingsScreen(onBack: () -> Unit) {
+        val settings = remember { SettingsManager.getSettings(this@MainActivity) }
+        var ollamaUrl by remember { mutableStateOf(settings.ollamaBaseUrl) }
+        var ollamaModel by remember { mutableStateOf(settings.ollamaModel) }
+        var collectionInterval by remember { mutableStateOf((settings.collectionIntervalMs / 1000).toString()) }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowBack,
+                            contentDescription = "返回"
+                        )
+                    }
+                    Text("设置", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("AI 服务配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        
+                        OutlinedTextField(
+                            value = ollamaUrl,
+                            onValueChange = { ollamaUrl = it },
+                            label = { Text("Ollama 服务地址") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            supportingText = { Text("例如: http://192.168.1.100:11434") }
+                        )
+                        
+                        OutlinedTextField(
+                            value = ollamaModel,
+                            onValueChange = { ollamaModel = it },
+                            label = { Text("模型名称") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            supportingText = { Text("例如: llama3.2, qwen2.5") }
+                        )
+                        
+                        Button(
+                            onClick = {
+                                SettingsManager.saveOllamaConfig(this@MainActivity, ollamaUrl, ollamaModel)
+                                Toast.makeText(this@MainActivity, "已保存", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("保存 AI 配置")
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("采集配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        
+                        OutlinedTextField(
+                            value = collectionInterval,
+                            onValueChange = { collectionInterval = it.filter { c -> c.isDigit() } },
+                            label = { Text("采集间隔（秒）") },
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true
+                        )
+                        
+                        Button(
+                            onClick = {
+                                val intervalSec = collectionInterval.toLongOrNull() ?: 60
+                                SettingsManager.saveCollectionInterval(this@MainActivity, intervalSec * 1000)
+                                Toast.makeText(this@MainActivity, "已保存", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("保存采集配置")
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("关于", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("DayTrace v0.0.4", style = MaterialTheme.typography.bodyMedium)
+                        Text("本地优先的数字生活轨迹工具", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }
@@ -191,6 +359,12 @@ class MainActivity : ComponentActivity() {
                     StatItem(label = "事件", value = stats.totalEvents.toString())
                     StatItem(label = "活跃", value = ActivityStatsCalculator.formatDuration(stats.activeTimeMs))
                 }
+                if (stats.idleTimeMs > 0 || stats.lockedTimeMs > 0) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        if (stats.idleTimeMs > 0) StatItem(label = "空闲", value = ActivityStatsCalculator.formatDuration(stats.idleTimeMs))
+                        if (stats.lockedTimeMs > 0) StatItem(label = "锁屏", value = ActivityStatsCalculator.formatDuration(stats.lockedTimeMs))
+                    }
+                }
             }
         }
     }
@@ -211,7 +385,7 @@ class MainActivity : ComponentActivity() {
                     Text(app.packageName.substringAfterLast("."), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("${app.eventCount} 次", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                Text(ActivityStatsCalculator.formatDuration(app.durationMs), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -221,7 +395,8 @@ class MainActivity : ComponentActivity() {
     private fun loadStoredCount() {
         lifecycleScope.launch {
             try {
-                val snapshot = withContext(Dispatchers.IO) { eventStore.snapshot(200) }
+                val settings = SettingsManager.getSettings(this@MainActivity)
+                val snapshot = withContext(Dispatchers.IO) { eventStore.snapshot(settings.maxEventsDisplay) }
                 rows = snapshot.recentRows
             } catch (_: Exception) { }
         }
@@ -240,7 +415,10 @@ class MainActivity : ComponentActivity() {
                     eventStore.recordSync(true, startTime, endTime, System.currentTimeMillis(), SystemClock.elapsedRealtime(), "read_success", candidates)
                 }
                 loadStoredCount()
-            } catch (_: Exception) { } finally { syncing = false }
+                Toast.makeText(this@MainActivity, "已同步 ${candidates.size} 条事件", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "同步失败: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally { syncing = false }
         }
     }
 
@@ -248,11 +426,71 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(this, CollectionService::class.java).apply { action = CollectionService.ACTION_START }
         startForegroundService(intent)
         serviceRunning = true
+        Toast.makeText(this, "后台采集已启动", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopCollectionService() {
         val intent = Intent(this, CollectionService::class.java).apply { action = CollectionService.ACTION_STOP }
         startService(intent)
         serviceRunning = false
+        Toast.makeText(this, "后台采集已停止", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun generateReport() {
+        val stats = ActivityStatsCalculator.calculate(rows)
+        generatingReport = true
+        lifecycleScope.launch {
+            try {
+                dailyReport = ReportGenerator.generateReport(this@MainActivity, stats)
+                Toast.makeText(this@MainActivity, "日报已生成", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "生成报告失败: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                generatingReport = false
+            }
+        }
+    }
+
+    private fun exportData() {
+        lifecycleScope.launch {
+            try {
+                val jsonlFile = File(filesDir, RawUsageEventStore.FILE_NAME)
+                if (!jsonlFile.exists()) {
+                    Toast.makeText(this@MainActivity, "没有数据可导出", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "${packageName}.fileprovider",
+                        jsonlFile
+                    ))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(shareIntent, "导出数据"))
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "导出失败: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun clearData() {
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val jsonlFile = File(filesDir, RawUsageEventStore.FILE_NAME)
+                    if (jsonlFile.exists()) {
+                        jsonlFile.delete()
+                    }
+                }
+                rows = emptyList()
+                dailyReport = null
+                Toast.makeText(this@MainActivity, "数据已清除", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "清除失败: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

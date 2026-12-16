@@ -30,7 +30,8 @@ def generate_report_context(result: SessionResult, summary: ActivitySummary, dat
         lines.append(f"日期：{date}")
     
     lines.append(f"总追踪时间：{_format_duration(summary.coverage_ms)}")
-    lines.append(f"活跃时间：{_format_duration(summary.active_ms)}（{_percent(summary.active_share)}）")
+    active_share = summary.active_ms / summary.coverage_ms if summary.coverage_ms else None
+    lines.append(f"活跃时间：{_format_duration(summary.active_ms)}（{_percent(active_share)}）")
     lines.append(f"空闲时间：{_format_duration(summary.idle_ms)}")
     lines.append(f"锁屏时间：{_format_duration(summary.locked_ms)}")
     lines.append(f"睡眠时间：{_format_duration(summary.suspended_ms)}")

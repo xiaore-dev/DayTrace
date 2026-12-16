@@ -23,8 +23,6 @@ class CollectionService : Service() {
         const val ACTION_STOP = "org.daytrace.android.STOP_COLLECTION"
         const val PREFS_NAME = "daytrace_prefs"
         const val KEY_SERVICE_ENABLED = "service_enabled"
-        const val KEY_COLLECTION_INTERVAL_MS = "collection_interval_ms"
-        const val DEFAULT_INTERVAL_MS = 60_000L
         
         fun isServiceEnabled(context: Context): Boolean {
             return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -34,11 +32,6 @@ class CollectionService : Service() {
         fun setServiceEnabled(context: Context, enabled: Boolean) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_SERVICE_ENABLED, enabled).apply()
-        }
-        
-        fun getCollectionInterval(context: Context): Long {
-            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getLong(KEY_COLLECTION_INTERVAL_MS, DEFAULT_INTERVAL_MS)
         }
     }
     
@@ -116,7 +109,7 @@ class CollectionService : Service() {
         
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("DayTrace")
-            .setContentText("Collecting app usage events")
+            .setContentText("正在记录应用使用情况")
             .setSmallIcon(android.R.drawable.ic_menu_recent_history)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -124,7 +117,8 @@ class CollectionService : Service() {
     }
     
     private fun scheduleNextCollection() {
-        handler.postDelayed(collectionRunnable, getCollectionInterval(this))
+        val settings = SettingsManager.getSettings(this)
+        handler.postDelayed(collectionRunnable, settings.collectionIntervalMs)
     }
     
     private fun collectEvents() {
@@ -135,8 +129,9 @@ class CollectionService : Service() {
         
         try {
             val store = eventStore ?: return
+            val settings = SettingsManager.getSettings(this)
             val endTime = System.currentTimeMillis()
-            val startTime = endTime - getCollectionInterval(this)
+            val startTime = endTime - settings.collectionIntervalMs
             val candidates = MainActivity.queryUsageEvents(this, startTime, endTime)
             
             if (candidates.isNotEmpty()) {
