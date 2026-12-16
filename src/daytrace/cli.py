@@ -10,6 +10,7 @@ from daytrace.sessions import SessionResult, build_sessions
 from daytrace.state import Activity
 from daytrace.statistics import ActivitySummary, summarize_sessions
 from daytrace.migrate import migrate_jsonl_to_sqlite
+from daytrace.report import generate_daily_report, generate_llm_prompt, call_ollama
 from datetime import datetime, timedelta, timezone
 
 
@@ -240,6 +241,33 @@ def _export(args: list[str]) -> int:
         return 1
 
 
+def _report(args: list[str]) -> int:
+    parser = _ReplayParser(prog="daytrace report", allow_abbrev=False,
+                           description="Generate daily activity report.")
+    parser.add_argument("--input", type=Path, required=True, metavar="FILE", help="JSONL input file")
+    parser.add_argument("--date", type=str, default=None, help="report date (default: today)")
+    parser.add_argument("--llm", action="store_true", help="use local LLM to generate summary")
+    parser.add_argument("--model", type=str, default="llama3.2", help="Ollama model name")
+    options = parser.parse_args(args)
+
+    context = generate_daily_report(options.input, options.date)
+    
+    if options.llm:
+        import asyncio
+        prompt = generate_llm_prompt(context)
+        print("正在调用本地大模型生成报告...\n")
+        summary = asyncio.run(call_ollama(prompt, options.model))
+        print("=== 每日活动报告 ===\n")
+        print(summary)
+        print("\n=== 原始数据 ===\n")
+        print(context)
+    else:
+        print("=== 每日活动报告 ===\n")
+        print(context)
+    
+    return 0
+
+
 def main() -> int:
     if sys.argv[1:2] == ["replay"]:
         return _replay(sys.argv[2:])
@@ -247,6 +275,8 @@ def main() -> int:
         return _timeline(sys.argv[2:])
     if sys.argv[1:2] == ["export"]:
         return _export(sys.argv[2:])
+    if sys.argv[1:2] == ["report"]:
+        return _report(sys.argv[2:])
     from daytrace.service import main as collect
 
     return collect()
