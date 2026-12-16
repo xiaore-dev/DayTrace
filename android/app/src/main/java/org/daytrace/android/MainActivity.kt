@@ -47,6 +47,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.daytrace.android.ActivityStatsCalculator
 
 private data class QueryBatch(val status: String, val candidates: List<UsageCandidate>)
 
@@ -165,6 +166,18 @@ class MainActivity : ComponentActivity() {
                                         if (resumeCounts.size > 5) {
                                             Text("${resumeCounts.size - 5} more packages")
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            val stats = remember(rows) { ActivityStatsCalculator.calculate(rows) }
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("活动统计", style = MaterialTheme.typography.titleMedium)
+                                    Text("总事件数: ${stats.totalEvents}")
+                                    stats.topApps.forEach { app ->
+                                        Text("  ${app.packageName}")
                                     }
                                 }
                             }
