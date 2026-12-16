@@ -166,3 +166,60 @@ Stage A–D 已完成工程实现并通过用户验收，等待人工 Git 提交
 
 - Linux pytest：252 passed, 15 skipped
 - Android 构建：成功
+
+## Android 数据处理管道 · 2026-12-16
+
+### 新增功能
+
+- **统一数据处理管道**：UI 和日报共用同一套统计逻辑
+- **状态机处理**：正确处理 LOCKED > IDLE > ACTIVE 优先级
+- **UNKNOWN 状态**：数据不足时不伪造状态
+- **置信度标记**：区分确定和推断的状态
+
+### 新增文件
+
+- `AndroidEventProcessor.kt`：核心事件处理引擎（状态机 + Session 构建 + 统计）
+- `AndroidDataPipeline.kt`：数据管道桥接（存储→处理器）
+- `AndroidEventProcessorTest.kt`：13 个测试用例
+
+### 修改文件
+
+- `MainActivity.kt`：使用新的数据处理管道
+- `DailyReport.kt`：支持新的统计文本输入
+
+### 设计原则
+
+1. 保持原始事件可追溯
+2. 不伪造缺失数据
+3. 重复处理结果一致
+4. UI 和日报使用同一套统计
+
+### 测试覆盖
+
+| 场景 | 测试 |
+|------|------|
+| 正常应用切换（含屏幕状态） | ✅ |
+| 同应用多 Activity | ✅ |
+| 缺失 PAUSED | ✅ |
+| 锁屏状态优先级 | ✅ |
+| 屏幕熄灭导致 IDLE | ✅ |
+| 解锁后状态恢复 | ✅ |
+| 用户交互确认活跃 | ✅ |
+| 缺少屏幕信息保持 UNKNOWN | ✅ |
+| 重复处理一致性 | ✅ |
+| 时长守恒 | ✅ |
+| 空数据 | ✅ |
+| 高置信度计算 | ✅ |
+| 屏幕熄灭时的 RESUMED | ✅ |
+
+### 测试结果
+
+- JVM 单元测试：22 passed ✅
+- Linux pytest：252 passed ✅
+- Android 构建：BUILD SUCCESSFUL ✅
+
+### AI 服务变更
+
+- 从本地 Ollama 改为云端 API（OpenAI 兼容）
+- 默认：`https://api.openai.com/v1`，模型 `gpt-4o-mini`
+- 用户可配置：OpenAI、DeepSeek、本地 Ollama 等

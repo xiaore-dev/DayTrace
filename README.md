@@ -11,6 +11,7 @@ DayTrace 在用户会话内将窗口活动、输入空闲、锁屏和系统睡�
 ```bash
 uv sync --locked
 uv run --locked daytrace
+
 ```
 
 Collector 启动后自动订阅空闲、锁屏及睡眠流程通知。锁屏和睡眠流程使用现有的 `dbus-next` 依赖，无需额外的脚本或参数。输入空闲阈值默认为 300 秒，可在启动时设置为 1 至 4294967 之间的整数秒。如要验证 10 秒阈值，启动服务时改用下面的命令，将数据写入临时文件。
@@ -18,6 +19,7 @@ Collector 启动后自动订阅空闲、锁屏及睡眠流程通知。锁屏和�
 ```bash
 test_dir=$(mktemp -d)
 uv run --locked daytrace --idle-timeout 10 --output "$test_dir/events.jsonl"
+
 ```
 
 看到 `DayTrace is listening on the session bus.` 后，在同一桌面会话的另一个终端加载脚本。固定脚本名 `daytrace` 让 KWin 拒绝重复加载。
@@ -27,6 +29,7 @@ script_id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$P
 if [[ "$script_id" =~ ^[0-9]+$ ]]; then
     qdbus6 org.kde.KWin "/Scripting/Script${script_id}" org.kde.kwin.Script.run
 fi
+
 ```
 
 如果 `loadScript` 返回 `-1`，可以用下面的第一条命令确认是否已加载。停止采集时执行第二条命令，再执行第三条确认结果为 `false`。更新脚本时，在卸载完成后重新加载。
@@ -35,6 +38,7 @@ fi
 qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded daytrace
 qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript daytrace
 qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded daytrace
+
 ```
 
 卸载脚本后窗口采集停止，Collector 继续接收空闲、锁屏和睡眠流程通知。在接收服务所在终端按 `Ctrl+C`，或向服务发送 `SIGTERM`，即可停止各项监听并退出。KWin 脚本通过 D-Bus 临时加载，退出桌面会话后失效。
@@ -51,12 +55,14 @@ qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded daytrace
 
 ```bash
 tail -n 10 -- "${XDG_STATE_HOME:-$HOME/.local/state}/daytrace/events.jsonl"
+
 ```
 
 每行带运行号、运行内序号和 Collector 观测时间。以下是一条合成窗口记录。
 
 ```jsonl
 {"timestamp":"2026-12-05T02:00:10.123Z","event_type":"window_activated","app":"example","title":"示例窗口","schema_version":1,"run_id":"7454f898-761b-4b00-a501-877f066f9501","sequence":7,"observed_at":"2026-12-05T02:00:10.127Z","elapsed_ms":10127,"source":"window","current":true}
+
 ```
 
 每次运行由 `collector_started` 开始，正常退出以 `collector_stopped` 结束。监控基线和失效分别记为 `source_snapshot` 与 `source_unavailable`。同一文件可以包含旧四字段记录。Python 的 `daytrace.events.read_record` 可读两种格式。旧行的运行与观测边界未知。完整字段及重放约束见[事件契约 ADR](docs/adr/0004-event-contract.md)。
@@ -80,6 +86,7 @@ for run in result.runs:
             print(run.run_id, point.elapsed_ms, point.activity.value)
 for issue in result.diagnostics:
     print(issue.line, issue.code, issue.run_id, issue.sequence)
+
 ```
 
 旧四字段行只有诊断；缺失正常停止的运行截止于最后可靠记录。完整的质量标记、证据与边界接口见[事件处理 ADR](docs/adr/0005-event-processor.md)。
@@ -97,6 +104,7 @@ summary = summarize_sessions(sessions)
 print(summary.coverage_ms, summary.classified_ms, summary.unknown_ms)
 for app in summary.applications:
     print(app.app, app.duration_ms, app.session_count)
+
 ```
 
 时长单位均为整数毫秒。每次运行只计算到自身可信截止；未知活动、无界缺口和运行间未采集时间有各自的处理规则。按应用汇总仅使用 ACTIVE 归属。区间与比例口径见[活动区间 ADR](docs/adr/0006-activity-sessions.md)。
@@ -145,6 +153,7 @@ cat "$test_dir/overview.txt" "$test_dir/sessions.txt"
     sha256sum --check "$test_dir/input.sha256"
     echo 'Title and input checks passed.'
 )
+
 ```
 
 预期专项分别为 148 passed、25 passed。合成案例 A 为一个正常 run、7 段、覆盖 60000 ms。ACTIVE 22000、IDLE 10000、LOCKED 15000、SUSPENDED 10000、UNKNOWN 3000，已分类覆盖率 95.00%。应用 chrome 12000 ms、vscode 10000 ms。仅第三份报告含合成标题，哈希检查返回 OK。
@@ -176,6 +185,7 @@ for r in result.runs:
         assert r.sessions[-1].end_elapsed_ms == r.run.cutoff.elapsed_ms
 print("Verified coverage and attribution:", s.run_count, "runs,", s.coverage_ms, "ms")
 PY
+
 ```
 
 若旧文件已清理，可在普通 Plasma Wayland 桌面做一次短采集。终端一运行下列命令并等待 Collector 就绪。
@@ -184,6 +194,7 @@ PY
 real_file="$(mktemp -d)/short.jsonl"
 printf '%s\n' "$real_file"
 uv run --locked daytrace --output "$real_file"
+
 ```
 
 终端二从项目根目录加载窗口脚本。
@@ -193,6 +204,7 @@ script_id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$P
 if [[ "$script_id" =~ ^[0-9]+$ ]]; then
     qdbus6 org.kde.KWin "/Scripting/Script${script_id}" org.kde.kwin.Script.run
 fi
+
 ```
 
 切换两个普通窗口，稍等几秒。终端二仅卸载本次新加载的脚本，然后在终端一按 Ctrl+C。用刚才打印的路径执行上面的本机验收命令即可，无需重新锁屏或睡眠。
@@ -201,7 +213,31 @@ fi
 if [[ "$script_id" =~ ^[0-9]+$ ]]; then
     qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript daytrace
 fi
+
 ```
+
+## Android 端
+
+DayTrace 提供 Android 客户端，用于在手机上追踪应用使用情况。
+
+```bash
+cd android
+export JAVA_HOME=/opt/android-studio/jbr
+export ANDROID_HOME=~/Android/Sdk
+./gradlew :app:assembleDebug
+
+```
+
+APK 位置：`android/app/build/outputs/apk/debug/app-debug.apk`
+
+### 功能
+
+- 后台采集应用使用事件
+- 今日统计与时间线可视化
+- AI 日报（支持云端 API 或本地 Ollama）
+- 数据导出
+
+详见 [android/README.md](android/README.md)。
 
 ## 活动时间线
 
@@ -210,6 +246,7 @@ fi
 ```bash
 uv run --locked daytrace timeline --input events.jsonl
 uv run --locked daytrace timeline --input events.jsonl --show-titles
+
 ```
 
 输出包含每日摘要和时间线详情。
@@ -220,6 +257,7 @@ uv run --locked daytrace timeline --input events.jsonl --show-titles
 
 ```bash
 uv run --locked daytrace export --input events.jsonl --output events.db
+
 ```
 
 ## 每日活动报告
@@ -232,4 +270,6 @@ uv run --locked daytrace report --input events.jsonl
 
 # 使用本地 LLM 生成智能摘要（需要 Ollama）
 uv run --locked daytrace report --input events.jsonl --llm --model llama3.2
+
 ```
+
