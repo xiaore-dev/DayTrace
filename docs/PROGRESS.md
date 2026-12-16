@@ -1,5 +1,15 @@
 # 开发进度 · v0.0.4 最终验收通过
 
+## Linux SQLite 与时间线 · 2026-12-16
+
+- 新增 `database.py` SQLite 持久化模块，支持 WAL 模式和外键约束。
+- 新增 `storage.py` 存储抽象层，支持 JSONL、SQLite 和双写模式。
+- 新增 `migrate.py` JSONL 到 SQLite 迁移工具。
+- 新增 `daytrace timeline` CLI 命令，显示可视化活动时间线。
+- 时间线展示：时间范围、状态条、持续时间、应用名称、质量标志。
+- 每日摘要：总追踪时间、各状态占比、活跃应用排行。
+- 测试：252 passed, 15 skipped。
+
 ## Android 后台采集服务 · 2026-12-16
 
 - 新增 `CollectionService` 前台服务，支持后台定时采集 UsageEvents。
