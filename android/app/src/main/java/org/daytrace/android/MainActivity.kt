@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -238,8 +239,9 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SettingsScreen(onBack: () -> Unit) {
         val settings = remember { SettingsManager.getSettings(this@MainActivity) }
-        var ollamaUrl by remember { mutableStateOf(settings.ollamaBaseUrl) }
-        var ollamaModel by remember { mutableStateOf(settings.ollamaModel) }
+        var apiUrl by remember { mutableStateOf(settings.apiBaseUrl) }
+        var apiKey by remember { mutableStateOf(settings.apiKey) }
+        var apiModel by remember { mutableStateOf(settings.apiModel) }
         var collectionInterval by remember { mutableStateOf((settings.collectionIntervalMs / 1000).toString()) }
 
         LazyColumn(
@@ -267,26 +269,36 @@ class MainActivity : ComponentActivity() {
                         Text("AI 服务配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         
                         OutlinedTextField(
-                            value = ollamaUrl,
-                            onValueChange = { ollamaUrl = it },
-                            label = { Text("Ollama 服务地址") },
+                            value = apiUrl,
+                            onValueChange = { apiUrl = it },
+                            label = { Text("API 地址") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            supportingText = { Text("例如: http://192.168.1.100:11434") }
+                            supportingText = { Text("例如: https://api.openai.com/v1") }
                         )
                         
                         OutlinedTextField(
-                            value = ollamaModel,
-                            onValueChange = { ollamaModel = it },
+                            value = apiKey,
+                            onValueChange = { apiKey = it },
+                            label = { Text("API Key") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            supportingText = { Text("你的 API 密钥") }
+                        )
+                        
+                        OutlinedTextField(
+                            value = apiModel,
+                            onValueChange = { apiModel = it },
                             label = { Text("模型名称") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            supportingText = { Text("例如: llama3.2, qwen2.5") }
+                            supportingText = { Text("例如: gpt-4o-mini, gpt-4o, deepseek-chat") }
                         )
                         
                         Button(
                             onClick = {
-                                SettingsManager.saveOllamaConfig(this@MainActivity, ollamaUrl, ollamaModel)
+                                SettingsManager.saveApiConfig(this@MainActivity, apiUrl, apiKey, apiModel)
                                 Toast.makeText(this@MainActivity, "已保存", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -331,6 +343,7 @@ class MainActivity : ComponentActivity() {
                         Text("关于", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("DayTrace v0.0.4", style = MaterialTheme.typography.bodyMedium)
                         Text("本地优先的数字生活轨迹工具", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("支持 OpenAI 兼容的云端 API", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
