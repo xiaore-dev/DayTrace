@@ -202,3 +202,34 @@ if [[ "$script_id" =~ ^[0-9]+$ ]]; then
     qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript daytrace
 fi
 ```
+
+## 活动时间线
+
+`daytrace timeline --input events.jsonl` 显示可视化时间线：
+
+```bash
+uv run --locked daytrace timeline --input events.jsonl
+uv run --locked daytrace timeline --input events.jsonl --show-titles
+```
+
+输出包含每日摘要和时间线详情。
+
+## 数据导出
+
+`daytrace export` 将 JSONL 导出为 SQLite 数据库：
+
+```bash
+uv run --locked daytrace export --input events.jsonl --output events.db
+```
+
+## 每日活动报告
+
+`daytrace report` 生成每日活动摘要：
+
+```bash
+# 基础报告
+uv run --locked daytrace report --input events.jsonl
+
+# 使用本地 LLM 生成智能摘要（需要 Ollama）
+uv run --locked daytrace report --input events.jsonl --llm --model llama3.2
+```
