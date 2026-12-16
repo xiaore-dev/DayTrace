@@ -7,8 +7,19 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Process
+import android.content.pm.ServiceInfo
 import android.os.SystemClock
 import android.provider.Settings
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.app.admin.DevicePolicyManager
+import android.app.AlarmManager
+import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -50,11 +61,13 @@ class MainActivity : ComponentActivity() {
     private var showSyncHistory by mutableStateOf(false)
     private var syncing by mutableStateOf(false)
     private var confirmClear by mutableStateOf(false)
+    private var serviceRunning by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshPermission()
         loadStoredCount()
+        refreshServiceStatus()
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -93,6 +106,13 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text("Clear local data")
+                                }
+                                Button(
+                                    onClick = { if (serviceRunning) stopCollectionService() else startCollectionService() },
+                                    enabled = hasUsageAccess && !syncing,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(if (serviceRunning) "Stop background collection" else "Start background collection")
                                 }
                             }
                         }
@@ -217,6 +237,38 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    
+    private fun refreshServiceStatus() {
+        serviceRunning = CollectionService.isServiceEnabled(this)
+    }
+    
+    private fun startCollectionService() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                status = "Please grant notification permission and try again"
+                return
+            }
+        }
+        val intent = Intent(this, CollectionService::class.java).apply {
+            action = CollectionService.ACTION_START
+        }
+        ContextCompat.startForegroundService(this, intent)
+        serviceRunning = true
+        status = "Background collection started"
+        Toast.makeText(this, "Collection service started", Toast.LENGTH_SHORT).show()
+    }
+    
+    private fun stopCollectionService() {
+        val intent = Intent(this, CollectionService::class.java).apply {
+            action = CollectionService.ACTION_STOP
+        }
+        startService(intent)
+        serviceRunning = false
+        status = "Background collection stopped"
+        Toast.makeText(this, "Collection service stopped", Toast.LENGTH_SHORT).show()
+    }
 
     private fun syncRecentEvents() {
         if (syncing) return
@@ -323,7 +375,50 @@ class MainActivity : ComponentActivity() {
         else -> null
     }
 
-    private companion object {
+    companion object {
         const val MAX_VISIBLE_ROWS = 200
+        
+        fun hasUsageAccess(context: Context): Boolean {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
+            return mode == AppOpsManager.MODE_ALLOWED
+        }
+        
+        fun queryUsageEvents(context: Context, startTime: Long, endTime: Long): List<UsageCandidate> {
+            val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val stream = manager.queryEvents(startTime, endTime) ?: return emptyList()
+            val event = UsageEvents.Event()
+            val result = mutableListOf<UsageCandidate>()
+            while (stream.hasNextEvent()) {
+                stream.getNextEvent(event)
+                val type = eventTypeNameStatic(event.eventType) ?: continue
+                val packageName = event.packageName?.takeIf(String::isNotBlank) ?: continue
+                result += UsageCandidate(
+                    eventTimeMs = event.timeStamp,
+                    eventType = type,
+                    packageName = packageName,
+                    classNameForIdentity = event.className.orEmpty(),
+                )
+            }
+            return result
+        }
+        
+        private fun eventTypeNameStatic(type: Int): String? = when (type) {
+            UsageEvents.Event.ACTIVITY_RESUMED -> "ACTIVITY_RESUMED"
+            UsageEvents.Event.ACTIVITY_PAUSED -> "ACTIVITY_PAUSED"
+            UsageEvents.Event.ACTIVITY_STOPPED -> "ACTIVITY_STOPPED"
+            UsageEvents.Event.KEYGUARD_SHOWN -> "KEYGUARD_SHOWN"
+            UsageEvents.Event.KEYGUARD_HIDDEN -> "KEYGUARD_HIDDEN"
+            UsageEvents.Event.SCREEN_INTERACTIVE -> "SCREEN_INTERACTIVE"
+            UsageEvents.Event.SCREEN_NON_INTERACTIVE -> "SCREEN_NON_INTERACTIVE"
+            UsageEvents.Event.DEVICE_SHUTDOWN -> "DEVICE_SHUTDOWN"
+            UsageEvents.Event.DEVICE_STARTUP -> "DEVICE_STARTUP"
+            UsageEvents.Event.USER_INTERACTION -> "USER_INTERACTION"
+            else -> null
+        }
     }
 }

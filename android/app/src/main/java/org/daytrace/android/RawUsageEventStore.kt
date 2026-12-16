@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.UUID
 
-internal data class UsageCandidate(
+data class UsageCandidate(
     val eventTimeMs: Long,
     val eventType: String,
     val packageName: String,
@@ -321,7 +321,7 @@ internal class RawUsageEventStore(
         return digest.joinToString("") { byte -> "%02x".format(byte) }
     }
 
-    private companion object {
+    companion object {
         const val FILE_NAME = "android-usage-events.jsonl"
         const val RECORD_FORMAT = "daytrace.android.usage-event"
         const val RECORD_VERSION = 1
