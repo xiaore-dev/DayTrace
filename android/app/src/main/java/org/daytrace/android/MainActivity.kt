@@ -23,10 +23,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.daytrace.android.TimelineCalculator
+import org.daytrace.android.TimelineChart
 
 class MainActivity : ComponentActivity() {
     private val eventStore by lazy { RawUsageEventStore(filesDir) }
@@ -142,6 +145,12 @@ class MainActivity : ComponentActivity() {
             item {
                 if (stats.totalEvents > 0) {
                     StatsCard(stats = stats)
+                    
+                    // 时间线
+                    val timeline = remember(rows) { TimelineCalculator.calculateSegments(rows) }
+                    if (timeline.isNotEmpty()) {
+                        TimelineChart(segments = timeline)
+                    }
                 } else {
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Box(modifier = Modifier.padding(32.dp).fillMaxWidth()) {
