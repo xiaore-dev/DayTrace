@@ -17,7 +17,11 @@ data class DailyReport(
 object ReportGenerator {
     
     suspend fun generateReport(context: Context, stats: ActivityStats): DailyReport {
-        val statsText = buildStatsText(stats)
+        val statsText = buildOldStatsText(stats)
+        return generateReportWithText(context, statsText)
+    }
+    
+    suspend fun generateReportWithText(context: Context, statsText: String): DailyReport {
         val settings = SettingsManager.getSettings(context)
         
         if (settings.apiKey.isBlank()) {
@@ -49,7 +53,7 @@ object ReportGenerator {
         }
     }
     
-    private fun buildStatsText(stats: ActivityStats): String {
+    private fun buildOldStatsText(stats: ActivityStats): String {
         return """
             |总事件数: ${stats.totalEvents}
             |活跃时间: ${ActivityStatsCalculator.formatDuration(stats.activeTimeMs)}

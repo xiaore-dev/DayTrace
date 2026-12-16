@@ -112,8 +112,9 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun MainScreen() {
-        val stats = remember(rows) { ActivityStatsCalculator.calculate(rows) }
-        val timeline = remember(rows) { TimelineCalculator.calculateSegments(rows) }
+        // 使用新的数据处理管道
+        val summary = remember(rows) { AndroidDataPipeline.processRows(rows) }
+        val sessions = remember { derivedStateOf { summary.sessions } }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -168,7 +169,7 @@ class MainActivity : ComponentActivity() {
                         Text(if (serviceRunning) "停止后台采集" else "开启后台采集")
                     }
                     
-                    if (stats.totalEvents > 0) {
+                    if (summary.totalEvents > 0) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -201,11 +202,18 @@ class MainActivity : ComponentActivity() {
             }
 
             item {
-                if (stats.totalEvents > 0) {
-                    StatsCard(stats = stats)
-                    if (timeline.isNotEmpty()) {
-                        TimelineChart(segments = timeline)
+                if (summary.totalEvents > 0) {
+                    // 使用新处理器的统计
+                    NewStatsCard(summary = summary)
+                    
+                    // 时间线
+                    if (sessions.value.isNotEmpty()) {
+                        SessionTimelineCard(sessions = sessions.value.take(10))
                     }
+                    
+                    // 数据质量指示
+                    QualityIndicator(summary = summary)
+                    
                     val report = dailyReport
                     if (report != null) {
                         Card(
@@ -227,11 +235,174 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            if (stats.topApps.isNotEmpty()) {
+            if (summary.applications.isNotEmpty()) {
                 item {
                     Text("应用使用详情", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                items(stats.topApps.take(10)) { app -> AppUsageItem(app = app) }
+                items(summary.applications.take(10)) { app -> 
+                    NewAppUsageItem(app = app) 
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun NewStatsCard(summary: AndroidActivitySummary) {
+        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("今日统计", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                
+                // 第一行：事件和覆盖时间
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    StatItem(label = "事件", value = summary.totalEvents.toString())
+                    StatItem(label = "覆盖", value = formatDuration(summary.coverageMs))
+                }
+                
+                // 第二行：状态分布
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    StatItem(label = "活跃", value = formatDuration(summary.activeMs), color = Color(0xFF4CAF50))
+                    StatItem(label = "空闲", value = formatDuration(summary.idleMs), color = Color(0xFFFFC107))
+                    StatItem(label = "锁屏", value = formatDuration(summary.lockedMs), color = Color(0xFF9E9E9E))
+                }
+                
+                // 第三行：未知时间
+                if (summary.unknownMs > 0) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        StatItem(label = "未知", value = formatDuration(summary.unknownMs), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SessionTimelineCard(sessions: List<AndroidActivitySession>) {
+        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("活动时间线", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                
+                // 时间条
+                val totalDuration = sessions.sumOf { it.durationMs }.toFloat()
+                if (totalDuration > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
+                    ) {
+                        sessions.forEach { session ->
+                            val weight = (session.durationMs / totalDuration).coerceIn(0.01f, 1f)
+                            val color = when (session.state) {
+                                ActivityState.ACTIVE -> Color(0xFF4CAF50)
+                                ActivityState.IDLE -> Color(0xFFFFC107)
+                                ActivityState.LOCKED -> Color(0xFF9E9E9E)
+                                ActivityState.UNKNOWN -> Color(0xFFBDBDBD)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(weight)
+                                    .fillMaxHeight()
+                                    .background(color, RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+                    
+                    // 图例
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LegendItem(color = Color(0xFF4CAF50), label = "活跃")
+                        LegendItem(color = Color(0xFFFFC107), label = "空闲")
+                        LegendItem(color = Color(0xFF9E9E9E), label = "锁屏")
+                        LegendItem(color = Color(0xFFBDBDBD), label = "未知")
+                    }
+                }
+                
+                // 详情
+                sessions.take(5).forEach { session ->
+                    SessionItem(session = session)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SessionItem(session: AndroidActivitySession) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val color = when (session.state) {
+                    ActivityState.ACTIVE -> Color(0xFF4CAF50)
+                    ActivityState.IDLE -> Color(0xFFFFC107)
+                    ActivityState.LOCKED -> Color(0xFF9E9E9E)
+                    ActivityState.UNKNOWN -> Color(0xFFBDBDBD)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(color, RoundedCornerShape(2.dp))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    when (session.state) {
+                        ActivityState.ACTIVE -> "活跃"
+                        ActivityState.IDLE -> "空闲"
+                        ActivityState.LOCKED -> "锁屏"
+                        ActivityState.UNKNOWN -> "未知"
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                session.packageName?.let {
+                    Text(" · ${it.substringAfterLast(".")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(formatDuration(session.durationMs), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
+    @Composable
+    private fun QualityIndicator(summary: AndroidActivitySummary) {
+        val qualityText = when {
+            summary.highConfidenceRatio > 0.8 -> "数据质量: 高"
+            summary.highConfidenceRatio > 0.5 -> "数据质量: 中"
+            else -> "数据质量: 低"
+        }
+        val qualityColor = when {
+            summary.highConfidenceRatio > 0.8 -> Color(0xFF4CAF50)
+            summary.highConfidenceRatio > 0.5 -> Color(0xFFFFC107)
+            else -> Color(0xFFF44336)
+        }
+        
+        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Row(
+                modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(qualityText, style = MaterialTheme.typography.bodyMedium)
+                Text("${(summary.highConfidenceRatio * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = qualityColor)
+            }
+        }
+    }
+
+    @Composable
+    private fun LegendItem(color: Color, label: String) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(12.dp).background(color, RoundedCornerShape(2.dp)))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
+    @Composable
+    private fun NewAppUsageItem(app: AndroidAppUsage) {
+        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(app.packageName.substringAfterLast("."), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(formatDuration(app.durationMs), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -364,42 +535,10 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun StatsCard(stats: ActivityStats) {
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("今日统计", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    StatItem(label = "事件", value = stats.totalEvents.toString())
-                    StatItem(label = "活跃", value = ActivityStatsCalculator.formatDuration(stats.activeTimeMs))
-                }
-                if (stats.idleTimeMs > 0 || stats.lockedTimeMs > 0) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        if (stats.idleTimeMs > 0) StatItem(label = "空闲", value = ActivityStatsCalculator.formatDuration(stats.idleTimeMs))
-                        if (stats.lockedTimeMs > 0) StatItem(label = "锁屏", value = ActivityStatsCalculator.formatDuration(stats.lockedTimeMs))
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun StatItem(label: String, value: String) {
+    private fun StatItem(label: String, value: String, color: Color = MaterialTheme.colorScheme.onPrimaryContainer) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
-    }
-
-    @Composable
-    private fun AppUsageItem(app: AppUsage) {
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(app.packageName.substringAfterLast("."), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(ActivityStatsCalculator.formatDuration(app.durationMs), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-            }
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = color)
         }
     }
 
@@ -450,11 +589,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun generateReport() {
-        val stats = ActivityStatsCalculator.calculate(rows)
+        val summary = AndroidDataPipeline.processRows(rows)
         generatingReport = true
         lifecycleScope.launch {
             try {
-                dailyReport = ReportGenerator.generateReport(this@MainActivity, stats)
+                val statsText = AndroidDataPipeline.generateStatsText(summary)
+                dailyReport = ReportGenerator.generateReportWithText(this@MainActivity, statsText)
                 Toast.makeText(this@MainActivity, "日报已生成", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "生成报告失败: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -504,6 +644,20 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "清除失败: ${e.message}", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+    
+    private fun formatDuration(ms: Long): String {
+        val seconds = ms / 1000
+        val hours = seconds / 3600
+        val minutes = (seconds % 3600) / 60
+        val secs = seconds % 60
+        
+        return when {
+            hours > 0 -> "${hours}小时${minutes}分钟"
+            minutes > 0 -> "${minutes}分钟${secs}秒"
+            secs > 0 -> "${secs}秒"
+            else -> "<1秒"
         }
     }
 }
