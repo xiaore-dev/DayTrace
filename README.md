@@ -1,6 +1,6 @@
 # DayTrace
 
-[![Version](https://img.shields.io/badge/version-0.0.4-blue.svg)](https://github.com/user/daytrace/releases)
+[![Version](https://img.shields.io/badge/version-0.0.4-blue.svg)](https://github.com/xiaore-dev/DayTrace/releases)
 [![Python](https://img.shields.io/badge/python-3.12+-yellow.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Android-lightgrey.svg)]()
@@ -9,6 +9,8 @@
 **本地活动追踪器，跨平台记录你的数字生活。**
 
 DayTrace 在本地采集窗口活动、输入空闲、锁屏和系统睡眠状态，写入 JSONL 文件。数据留在你的设备上，不联网，不依赖云服务。
+
+**中文** | [English](README_EN.md)
 
 ---
 
