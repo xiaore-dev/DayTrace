@@ -1,3 +1,5 @@
+<div align="center">
+
 # DayTrace
 
 [![Version](https://img.shields.io/badge/version-0.0.4-blue.svg)](https://github.com/xiaore-dev/DayTrace/releases)
@@ -11,6 +13,8 @@
 DayTrace 在本地采集窗口活动、输入空闲、锁屏和系统睡眠状态，写入 JSONL 文件。数据留在你的设备上，不联网，不依赖云服务。
 
 **中文** | [English](README_EN.md)
+
+</div>
 
 ---
 

@@ -1,3 +1,5 @@
+<div align="center">
+
 # DayTrace
 
 [![Version](https://img.shields.io/badge/version-0.0.4-blue.svg)](https://github.com/xiaore-dev/DayTrace/releases)
@@ -11,6 +13,8 @@
 DayTrace collects window activity, input idle state, screen lock and system sleep events locally, writing them to JSONL files. Your data stays on your device — no cloud, no network required.
 
 [中文](README.md) | **English**
+
+</div>
 
 ---
 
