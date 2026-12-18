@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- 时钟外圈 - 白色圆 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,54m-30,0a30,30 0,1 1,60 0a30,30 0,1 1,-60 0"/>
+    
+    <!-- 时钟内圈 - 蓝色圆 -->
+    <path
+        android:fillColor="#4285F4"
+        android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0"/>
+    
+    <!-- 分针 - 指向12点 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,54 L54,28 L56,54 L56,56 L52,56 Z"/>
+    
+    <!-- 时针 - 指向3点 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,52 L76,54 L54,56 L52,56 L52,52 Z"/>
+    
+    <!-- 中心点 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,54m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0"/>
+</vector>

@@ -36,7 +36,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
-                val summary = repository.getSummary()
+                val summary = repository.getTodaySummary()
                 _uiState.value = _uiState.value.copy(isLoading = false, summary = summary)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isLoading = false)

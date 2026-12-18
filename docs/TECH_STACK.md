@@ -78,3 +78,46 @@ sessions.py 消费 processor.Replay。Run.points 提供同毫秒最终状态，R
 ## Stage D 命令入口
 
 安装命令由 cli.main 按首参数分派。replay 使用 argparse 并依次调用 replay_file(path)、build_sessions(replay)、summarize_sessions(result)；Collector 分支沿用 service.main 的解析与启动逻辑。输出使用整数毫秒、确定性顺序与终端文本转义。普通文件检查针对已打开的描述符。接口、隐私及退出码见[离线 CLI ADR](adr/0007-offline-cli.md)。
+
+---
+
+## Android 端技术栈
+
+| 层 | 技术 | 职责 |
+| --- | --- | --- |
+| 语言 | Kotlin | Android 开发语言 |
+| UI | Jetpack Compose + Material 3 | 声明式 UI、现代设计规范 |
+| 架构 | MVVM + Repository | 分离 UI、逻辑、数据层 |
+| 异步 | Coroutines + Flow | 协程、响应式状态 |
+| 数据源 | UsageStatsManager | Android 系统应用使用统计 API |
+| 存储 | JSONL 文件 | 本地事件存储 |
+| 导航 | Navigation Compose | 底部 Tab 导航 |
+
+### Android 数据流
+
+```
+UsageStatsManager（系统 API）
+        ↓ 查询事件
+RawUsageEventStore（JSONL 存储）
+        ↓ 读取事件
+AndroidEventProcessor（事件处理）
+        ↓ 生成会话
+ActivityRepository（数据仓库）
+        ↓ 提供数据
+ViewModel（状态管理）
+        ↓ StateFlow
+Compose UI（界面展示）
+```
+
+### Android 权限
+
+| 权限 | 用途 |
+| --- | --- | --- |
+| `PACKAGE_USAGE_STATS` | 读取应用使用统计 |
+| `QUERY_ALL_PACKAGES` | 查询应用信息（Android 11+） |
+
+### 已知限制
+
+1. **窗口标题无法获取**：Android UsageStatsManager API 不提供窗口标题
+2. **历史数据限制**：UsageStatsManager 只保留有限天数的历史数据
+3. **厂商差异**：不同手机厂商可能有不同的限制

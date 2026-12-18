@@ -18,59 +18,23 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import org.daytrace.android.presentation.home.HomeScreen
-import org.daytrace.android.presentation.home.HomeViewModel
 import org.daytrace.android.presentation.timeline.TimelineScreen
-import org.daytrace.android.presentation.timeline.TimelineViewModel
 import org.daytrace.android.presentation.apps.AppsScreen
-import org.daytrace.android.presentation.apps.AppsViewModel
-import org.daytrace.android.presentation.reports.ReportsScreen
-import org.daytrace.android.presentation.reports.ReportsViewModel
 import org.daytrace.android.presentation.settings.SettingsScreen
 
-/**
- * 底部导航项
- */
 sealed class BottomNavItem(
     val route: String,
     val icon: ImageVector,
     val label: String
 ) {
-    data object Home : BottomNavItem(
-        route = "home",
-        icon = Icons.Default.Home,
-        label = "今日"
-    )
-    
-    data object Timeline : BottomNavItem(
-        route = "timeline",
-        icon = Icons.Default.Timeline,
-        label = "时间线"
-    )
-    
-    data object Apps : BottomNavItem(
-        route = "apps",
-        icon = Icons.Default.Apps,
-        label = "应用"
-    )
-    
-    data object Reports : BottomNavItem(
-        route = "reports",
-        icon = Icons.Default.Assessment,
-        label = "报告"
-    )
+    data object Home : BottomNavItem("home", Icons.Default.Home, "今日")
+    data object Timeline : BottomNavItem("timeline", Icons.Default.Timeline, "时间线")
+    data object Apps : BottomNavItem("apps", Icons.Default.Apps, "应用")
 }
 
-/**
- * 底部导航栏
- */
 @Composable
 fun BottomNavigationBar(navController: NavHostController) {
-    val items = listOf(
-        BottomNavItem.Home,
-        BottomNavItem.Timeline,
-        BottomNavItem.Apps,
-        BottomNavItem.Reports
-    )
+    val items = listOf(BottomNavItem.Home, BottomNavItem.Timeline, BottomNavItem.Apps)
     
     NavigationBar {
         val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -78,17 +42,13 @@ fun BottomNavigationBar(navController: NavHostController) {
         
         items.forEach { item ->
             val selected = currentDestination?.hierarchy?.any { it.route == item.route } == true
-            
             NavigationBarItem(
                 icon = { Icon(item.icon, contentDescription = item.label) },
                 label = { Text(item.label) },
                 selected = selected,
                 onClick = {
                     navController.navigate(item.route) {
-                        // 避免重复创建同一页面
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
                     }
@@ -98,44 +58,24 @@ fun BottomNavigationBar(navController: NavHostController) {
     }
 }
 
-/**
- * 主导航图
- */
 @Composable
 fun AppNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier,
     startDestination: String = BottomNavItem.Home.route
 ) {
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier
-    ) {
+    NavHost(navController = navController, startDestination = startDestination, modifier = modifier) {
         composable(BottomNavItem.Home.route) {
-            HomeScreen(
-                viewModel = viewModel(),
-                onNavigateToSettings = { navController.navigate("settings") }
-            )
+            HomeScreen(viewModel = viewModel(), onNavigateToSettings = { navController.navigate("settings") })
         }
-        
-        composable("settings") {
-            SettingsScreen(
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-        
         composable(BottomNavItem.Timeline.route) {
             TimelineScreen()
         }
-        
         composable(BottomNavItem.Apps.route) {
             AppsScreen()
         }
-        
-        composable(BottomNavItem.Reports.route) {
-            ReportsScreen()
+        composable("settings") {
+            SettingsScreen(onNavigateBack = { navController.popBackStack() })
         }
     }
 }
-

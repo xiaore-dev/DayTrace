@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Process
-import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -15,26 +14,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
-import org.daytrace.android.data.ActivityRepository
-import org.daytrace.android.presentation.home.HomeViewModel
 import org.daytrace.android.presentation.navigation.AppNavHost
 import org.daytrace.android.presentation.navigation.BottomNavigationBar
 import java.io.File
 
-/**
- * 主 Activity
- * 
- * 职责：
- * - Activity 生命周期管理
- * - 权限检查和申请流程
- * - Compose 根入口
- * - 导航容器
- */
 class MainActivity : ComponentActivity() {
     
     companion object {
@@ -95,46 +81,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        // 刷新权限状态
-        // ViewModel 会自动处理数据刷新
-    }
-    
-    // ============ 辅助方法（供其他组件使用） ============
-    
-    /**
-     * 启动后台采集服务
-     */
-    fun startCollectionService() {
-        val intent = Intent(this, CollectionService::class.java).apply { 
-            action = CollectionService.ACTION_START 
-        }
-        startForegroundService(intent)
-        Toast.makeText(this, "后台采集已启动", Toast.LENGTH_SHORT).show()
-    }
-
-    /**
-     * 停止后台采集服务
-     */
-    fun stopCollectionService() {
-        val intent = Intent(this, CollectionService::class.java).apply { 
-            action = CollectionService.ACTION_STOP 
-        }
-        startService(intent)
-        Toast.makeText(this, "后台采集已停止", Toast.LENGTH_SHORT).show()
-    }
-    
-    /**
-     * 检查后台采集服务状态
-     */
-    fun isCollectionServiceRunning(): Boolean {
-        return CollectionService.isServiceEnabled(this)
-    }
-    
-    /**
-     * 导出数据
-     */
     fun exportData() {
         val jsonlFile = File(filesDir, RawUsageEventStore.FILE_NAME)
         if (!jsonlFile.exists()) {
@@ -152,14 +98,5 @@ class MainActivity : ComponentActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(shareIntent, "导出数据"))
-    }
-    
-    /**
-     * 清除数据
-     */
-    fun clearData() {
-        val repository = ActivityRepository(this)
-        repository.clearAllData()
-        Toast.makeText(this, "数据已清除", Toast.LENGTH_SHORT).show()
     }
 }
